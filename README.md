@@ -52,7 +52,6 @@ grey-and-orange bird, which is a two-tone palette with wings.)
 | **Manjaro** | maybe: its repos lag behind Arch, so Hyprland may be older than 0.57 or Quickshell too old |
 | **Debian, Ubuntu, Mint, Fedora, openSUSE** | not yet: the installer needs `pacman` |
 | **NixOS** | no |
-| **Windows, macOS** | no, saltator is a Wayland desktop |
 
 You also need:
 
