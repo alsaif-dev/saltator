@@ -4,7 +4,7 @@
 
 **a two-tone desktop for Wayland**
 
-built on [Quickshell](https://quickshell.org), for [Umbriel](https://aur.archlinux.org/packages/umbriel-git) or [Hyprland](https://hyprland.org)
+built on [Quickshell](https://quickshell.org), for [Umbriel](https://github.com/noctalia-dev/umbriel) or [Hyprland](https://hyprland.org)
 
 ![desktop](docs/desktop.png)
 
@@ -42,7 +42,27 @@ grey-and-orange bird, which is a two-tone palette with wings.)
 
 ## Install
 
-Arch Linux and Arch-based distros (CachyOS, EndeavourOS, ...).
+### Which systems
+
+| OS | |
+|---|---|
+| **Arch Linux** | supported, the main target |
+| **CachyOS** | supported, what saltator is made on |
+| **EndeavourOS, Garuda, ArcoLinux** | should work: same packages as Arch (untested) |
+| **Manjaro** | maybe: its repos lag behind Arch, so Hyprland may be older than 0.57 or Quickshell too old |
+| **Debian, Ubuntu, Mint, Fedora, openSUSE** | not yet: the installer needs `pacman` |
+| **NixOS** | no |
+| **Windows, macOS** | no, saltator is a Wayland desktop |
+
+You also need:
+
+- **Wayland** with [Umbriel](https://github.com/noctalia-dev/umbriel) or **Hyprland 0.57+** (the Lua config)
+- **systemd**: PATH setup for the session, lock on suspend (logind)
+- **an AUR helper** (`yay` or `paru`) for Umbriel, which isn't in the official repos
+
+The shell itself (QML and scripts) isn't tied to Arch. Only the installer's package step is.
+
+### Get it
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ignatiliya1/saltator/main/install.sh | bash
@@ -140,7 +160,7 @@ saltator on | off                                  switch to saltator / back to 
 
 ## Credits
 
-[Quickshell](https://quickshell.org) · [Umbriel](https://aur.archlinux.org/packages/umbriel-git) ·
+[Quickshell](https://quickshell.org) · [Umbriel](https://github.com/noctalia-dev/umbriel) ·
 [Hyprland](https://hyprland.org) · [Cozette](https://github.com/the-moonwitch/Cozette) ·
 [awww](https://github.com/LGFae/awww) · [matugen](https://github.com/InioX/matugen) ·
 [lrclib](https://lrclib.net) for lyrics.
