@@ -1,4 +1,4 @@
-# saltator colors for Vesktop, Yapfast (yapfast.py), Zen, Swiftify and AyuGram/Telegram (Vesktop/Zen shapes live in saltator.theme.css / chrome/saltator.css).
+# saltator colors for Vesktop, Yapfast (yapfast.py), Zen and Swiftify (Vesktop/Zen shapes live in saltator.theme.css / chrome/saltator.css).
 # Run by `saltator theme` and again at the end of `saltator matugen`, because matugen rewrites
 # Zen's serpantinum.css and drops the block appended here.
 import json
@@ -145,11 +145,6 @@ def swiftify():
         write(SWIFTIFY_INI, ini)
 
 
-def telegram():
-    """~/.local/state/saltator/saltator.tdesktop-theme for AyuGram (telegram.py); apply it once in the app"""
-    subprocess.run(["python3", "-I", f"{SALTATOR}/telegram.py", M3_JSON], stdout=subprocess.DEVNULL)
-
-
 def main():
     p = json.load(open(f"{SALTATOR}/colors.json"))
     p.setdefault("text", p["bright"])
@@ -158,7 +153,6 @@ def main():
     zen(p)
     if m3_json():
         swiftify()
-        telegram()
 
 
 if __name__ == "__main__":

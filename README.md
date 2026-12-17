@@ -143,7 +143,6 @@ saltator on | off                                  switch to saltator / back to 
 [Quickshell](https://quickshell.org) · [Umbriel](https://aur.archlinux.org/packages/umbriel-git) ·
 [Hyprland](https://hyprland.org) · [Cozette](https://github.com/the-moonwitch/Cozette) ·
 [awww](https://github.com/LGFae/awww) · [matugen](https://github.com/InioX/matugen) ·
-[lrclib](https://lrclib.net) for lyrics. The Telegram theme base in `config/saltator/telegram/` is
-Telegram Desktop's night theme (GPL-3.0).
+[lrclib](https://lrclib.net) for lyrics.
 
 MIT license.
