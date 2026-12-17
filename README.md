@@ -14,9 +14,6 @@ saltator turns any wallpaper into a two-tone picture and colors the whole deskto
 panels, lock screen, login screen, terminal, visualizer, notifications. Everything is square,
 bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 
-The name comes from *All Tomorrows*, the small leaping people of the far future. (It's also a
-grey-and-orange bird, which is a two-tone palette with wings.)
-
 ## What's in it
 
 - **Bar**: workspaces, media, date, clock, tray, notifications, system stats, volume, network,
