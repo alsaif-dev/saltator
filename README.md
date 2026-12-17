@@ -90,7 +90,7 @@ and the last one, **go**, shows the whole plan before anything runs:
 | compositor | Umbriel, Hyprland or both |
 | config | saltator's compositor config (yours is saved first) or keep yours |
 | login | the SDDM theme |
-| wallpapers | six original grayscale pictures in `~/Pictures/Wallpapers/saltator` |
+| wallpapers | 6 generated pictures and/or 16 public-domain classics, see below |
 | font | Cozette, from its GitHub release |
 | extras | visualizer, recording, OCR, QR, night light, brightness, lyrics, music player |
 
@@ -99,6 +99,20 @@ installer makes a backup in `~/.local/share/saltator/backups/`. **Uninstall** pu
 configs back. Without the TUI: `./install.sh --install` or `./install.sh --uninstall`.
 
 Then log in to Umbriel or Hyprland. saltator starts with it.
+
+## Wallpapers
+
+saltator recolors any picture, so use your own. The installer can also set you up with two packs,
+both in `~/Pictures/Wallpapers/saltator`:
+
+- **generated**: 6 original pictures drawn on your machine (ridges, contours, halftone, dunes...)
+- **classics**: 16 public-domain paintings and space photos, downloaded from
+  [Wikimedia Commons](https://commons.wikimedia.org) at your screen's size, with a `CREDITS.md`.
+  Hokusai, Van Gogh, Aivazovsky, Monet, Friedrich, Turner, Shishkin, Cole, Bierstadt, and NASA's
+  Earthrise, Blue Marble, Pillars of Creation, Webb's Cosmic Cliffs and the Hubble Ultra Deep Field.
+  The license is checked again at download time. The list is in `installer/classics.json`.
+
+![classics, two-tone](docs/classics.jpg)
 
 ## Keys
 

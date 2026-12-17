@@ -16,6 +16,7 @@ import tarfile
 import termios
 import time
 import tty
+import urllib.parse
 import urllib.request
 import json
 
@@ -259,9 +260,11 @@ class App:
             Opt("sddm", "login", ["install", "skip"], 0 if sddm_on else 1, desc=(
                 "An SDDM theme that follows your wallpaper and colors.",
                 "Needs sudo once; it updates itself after that.")),
-            Opt("walls", "wallpapers", ["generate", "skip"], 0, desc=(
-                "Six original grayscale pictures in ~/Pictures/Wallpapers/saltator.",
-                "saltator recolors any image, so bring your own too.")),
+            Opt("walls", "wallpapers", ["both", "generated", "classics", "skip"], 0, desc=(
+                "generated: 6 original pictures made on your machine.",
+                "classics: 16 public-domain paintings and NASA photos (Hokusai,",
+                "Van Gogh, Friedrich, Earthrise, Webb...), downloaded from Wikimedia",
+                "Commons with a credits file. All go to ~/Pictures/Wallpapers/saltator.")),
             Opt("font", "font", ["install", "skip"], 0, desc=(
                 "Cozette, the bitmap-style font the whole shell is set in.",
                 "Downloaded from its GitHub release into ~/.local/share/fonts.")),
@@ -319,7 +322,7 @@ class App:
             if o.key == "packages":
                 state = "ok" if not miss else str(len(miss))
             else:
-                state = {"saltator's": "ours", "keep mine": "mine", "generate": "yes", "include": "yes",
+                state = {"saltator's": "ours", "keep mine": "mine", "generated": "gen", "classics": "art", "include": "yes",
                          "install": "yes", "skip": "no"}.get(o.choices[o.value], o.choices[o.value])
             rows.append((f"{i + 1:02d} {o.label}", state, i))
         rows.append(("", "", None))
@@ -359,7 +362,7 @@ class App:
                     ("compositor", self.opt("compositor").choices[self.opt("compositor").value]
                      + ("" if self.on("config") else ", your config kept")),
                     ("login", "saltator theme" if self.on("sddm") else "unchanged"),
-                    ("wallpapers", "6 generated" if self.on("walls") else "none"),
+                    ("wallpapers", ["6 generated + 16 classics", "6 generated", "16 classics", "none"][self.opt("walls").value]),
                     ("font", "cozette" if self.on("font") else "skipped"),
                     ("extras", "yes" if self.on("extras") else "no")]
             for k, v in plan:
@@ -665,19 +668,63 @@ def screen_size():
     return 2560, 1440
 
 
-def install_walls():
+def install_walls(app):
     say("Wallpapers")
     w, h = screen_size()
-    sh([sys.executable, "-I", f"{REPO}/installer/walls.py", WALLS, str(w), str(h)], stdout=subprocess.DEVNULL)
-    note(f"{len(os.listdir(WALLS))} wallpapers in ~/Pictures/Wallpapers/saltator")
+    which = app.opt("walls").value          # 0 both, 1 generated, 2 classics
+    if which in (0, 1):
+        sh([sys.executable, "-I", f"{REPO}/installer/walls.py", WALLS, str(w), str(h)], stdout=subprocess.DEVNULL)
+    if which in (0, 2):
+        install_classics(w)
+    n = sum(len(f) for _, _, f in os.walk(WALLS))
+    note(f"{n} files in ~/Pictures/Wallpapers/saltator")
+
+
+UA = {"User-Agent": "saltator-installer (https://github.com/ignatiliya1/saltator)"}
+
+
+def install_classics(width):
+    """public-domain paintings + NASA photos, fetched from Wikimedia Commons at screen width.
+    The license is checked again at download time: anything not public domain / CC0 is skipped."""
+    out = f"{WALLS}/classics"
+    os.makedirs(out, exist_ok=True)
+    items = json.load(open(f"{REPO}/installer/classics.json"))
+    credits = ["# saltator classics", "", "Public-domain pictures from Wikimedia Commons.", ""]
+    for i, it in enumerate(items, 1):
+        dst = f"{out}/{i:02d}-{it['name']}.jpg"
+        page = "https://commons.wikimedia.org/wiki/" + urllib.parse.quote(it["file"].replace(" ", "_"))
+        if not os.path.exists(dst):
+            try:
+                q = urllib.parse.urlencode({"action": "query", "format": "json", "prop": "imageinfo",
+                                            "iiprop": "url|extmetadata", "iiurlwidth": width, "titles": it["file"]})
+                req = urllib.request.Request("https://commons.wikimedia.org/w/api.php?" + q, headers=UA)
+                pg = next(iter(json.load(urllib.request.urlopen(req, timeout=20))["query"]["pages"].values()))
+                ii = pg["imageinfo"][0]
+                lic = ii.get("extmetadata", {}).get("LicenseShortName", {}).get("value", "")
+                if lic not in ("Public domain", "CC0"):
+                    note(f"skipped {it['title']}: license is now {lic or 'unknown'}", B)
+                    continue
+                url = ii.get("thumburl") or ii["url"]
+                with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r, open(dst + ".part", "wb") as f:
+                    shutil.copyfileobj(r, f)
+                os.replace(dst + ".part", dst)
+                note(f"{it['title']}, {it['artist']}")
+                time.sleep(0.3)    # be gentle with Commons
+            except Exception as e:
+                note(f"couldn't get {it['title']}: {e}", B)
+                continue
+        credits.append(f"- **{it['title']}** ({it['year']}), {it['artist']}. Public domain. {page}")
+    with open(f"{out}/CREDITS.md", "w") as f:
+        f.write("\n".join(credits) + "\n")
 
 
 def first_theme():
     say("Colors")
     src = open(f"{STATE}/source").read().strip() if os.path.exists(f"{STATE}/source") else ""
     if not src or not os.path.exists(src):
-        cands = sorted(os.listdir(WALLS)) if os.path.isdir(WALLS) else []
-        src = f"{WALLS}/{cands[1 if len(cands) > 1 else 0]}" if cands else ""
+        cands = sorted(f"{r}/{f}" for r, _, fs in os.walk(WALLS) for f in fs if f.endswith((".png", ".jpg")))
+        pick = [c for c in cands if "ridges" in c or "great-wave" in c]
+        src = (pick or cands or [""])[0]
     if not src:
         note("no wallpaper yet: run `saltator theme <image>` later", B)
         return
@@ -702,8 +749,8 @@ def do_install(app, clean=False):
     install_compositors(app)
     if app.on("font"):
         install_font()
-    if app.on("walls"):
-        install_walls()
+    if app.opt("walls").value != 3:
+        install_walls(app)
     first_theme()
     if app.on("sddm"):
         install_sddm()

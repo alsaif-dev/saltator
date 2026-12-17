@@ -1,0 +1,18 @@
+[
+  {"name": "great-wave", "title": "The Great Wave off Kanagawa", "artist": "Katsushika Hokusai", "year": "c. 1831", "file": "File:Tsunami by hokusai 19th century.jpg"},
+  {"name": "starry-night", "title": "The Starry Night", "artist": "Vincent van Gogh", "year": "1889", "file": "File:Van Gogh - Starry Night - Google Art Project.jpg"},
+  {"name": "ninth-wave", "title": "The Ninth Wave", "artist": "Ivan Aivazovsky", "year": "1850", "file": "File:Aivazovsky, Ivan - The Ninth Wave.jpg"},
+  {"name": "impression-sunrise", "title": "Impression, Sunrise", "artist": "Claude Monet", "year": "1872", "file": "File:Monet - Impression, Sunrise.jpg"},
+  {"name": "sierra-nevada", "title": "Among the Sierra Nevada, California", "artist": "Albert Bierstadt", "year": "1868", "file": "File:Albert Bierstadt - Among the Sierra Nevada, California - Google Art Project.jpg"},
+  {"name": "monk-by-the-sea", "title": "The Monk by the Sea", "artist": "Caspar David Friedrich", "year": "1810", "file": "File:Caspar David Friedrich - Der Mönch am Meer - Google Art Project.jpg"},
+  {"name": "moonrise-by-the-sea", "title": "Moonrise by the Sea", "artist": "Caspar David Friedrich", "year": "1822", "file": "File:Caspar David Friedrich - Mondaufgang am Meer - Google Art Project.jpg"},
+  {"name": "sea-of-fog", "title": "Wanderer above the Sea of Fog", "artist": "Caspar David Friedrich", "year": "c. 1818", "file": "File:Caspar David Friedrich - Wanderer above the sea of fog.jpg"},
+  {"name": "the-oxbow", "title": "The Oxbow", "artist": "Thomas Cole", "year": "1836", "file": "File:Cole Thomas The Oxbow (The Connecticut River near Northampton 1836).jpg"},
+  {"name": "pine-forest", "title": "Morning in a Pine Forest", "artist": "Ivan Shishkin and Konstantin Savitsky", "year": "1889", "file": "File:Shishkin, Ivan - Morning in a Pine Forest.jpg"},
+  {"name": "rain-steam-speed", "title": "Rain, Steam and Speed", "artist": "J. M. W. Turner", "year": "1844", "file": "File:Turner - Rain, Steam and Speed - National Gallery file.jpg"},
+  {"name": "earthrise", "title": "Earthrise", "artist": "NASA / Bill Anders (Apollo 8)", "year": "1968", "file": "File:NASA-Apollo8-Dec24-Earthrise.jpg"},
+  {"name": "blue-marble", "title": "The Blue Marble", "artist": "NASA / Apollo 17 crew", "year": "1972", "file": "File:The Earth seen from Apollo 17.jpg"},
+  {"name": "pillars-of-creation", "title": "Pillars of Creation", "artist": "NASA, ESA and the Hubble Heritage Team", "year": "2014", "file": "File:Pillars of creation 2014 HST WFC3-UVIS full-res denoised.jpg"},
+  {"name": "cosmic-cliffs", "title": "Cosmic Cliffs in the Carina Nebula", "artist": "NASA, ESA, CSA, STScI (James Webb Space Telescope)", "year": "2022", "file": "File:NASA’s Webb Reveals Cosmic Cliffs, Glittering Landscape of Star Birth.jpg"},
+  {"name": "ultra-deep-field", "title": "Hubble Ultra Deep Field", "artist": "NASA and ESA", "year": "2004", "file": "File:Hubble ultra deep field.jpg"}
+]
