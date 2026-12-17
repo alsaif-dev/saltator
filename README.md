@@ -1,0 +1,148 @@
+<div align="center">
+
+# saltator
+
+**a two-tone desktop for Wayland**
+
+built on [Quickshell](https://quickshell.org), for [Umbriel](https://aur.archlinux.org/packages/umbriel-git) or [Hyprland](https://hyprland.org)
+
+![desktop](docs/desktop.png)
+
+</div>
+
+saltator turns any wallpaper into a two-tone picture and colors the whole desktop from it: bar,
+panels, lock screen, login screen, terminal, visualizer, notifications. Everything is square,
+bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
+
+The name comes from *All Tomorrows*, the small leaping people of the far future. (It's also a
+grey-and-orange bird, which is a two-tone palette with wings.)
+
+## What's in it
+
+- **Bar**: workspaces, media, date, clock, tray, notifications, system stats, volume, network,
+  bluetooth. Strip, islands or pills; top, bottom or either side; drag widgets around in settings.
+- **Control panel** (`Super+S`): sound, screen brightness (DDC/CI), night light, Wi-Fi,
+  Bluetooth, tools, power.
+- **Launcher** (`Super+R`): apps with categories, calculator (`=`), commands (`>`), clipboard (`/`).
+- **Wallpaper picker** (`Super+Shift+W`): 19 palettes or colors from the picture, duotone or original,
+  animated wallpapers through mpvpaper.
+- **Desktop widgets**: clock, calendar with tasks and holidays, system meters, now playing, synced
+  lyrics, visualizer. Free placement: right-click the desktop → edit widgets.
+- **Date popup**: click the date in the bar for a year of activity as a contribution grid, either
+  your PC time or any GitHub user's graph, with your picture.
+- **Lock screen**, idle lock and screen-off, lock on suspend. All done in Quickshell (no hypridle /
+  hyprlock).
+- **Screenshots and recording**: area / screen / editor with arrows, text, pixelate, stickers; QR and
+  text (OCR) from the screen; recordings with desktop audio, GIF export.
+- **Notifications**: popups, history, do not disturb. The shell is the notification server.
+- **Game mode** (`Super+Shift+G`): every key goes to the game except media keys.
+- **Login screen**: an SDDM theme that follows your wallpaper and colors.
+
+![control panel](docs/panel.png)
+
+## Install
+
+Arch Linux and Arch-based distros (CachyOS, EndeavourOS, ...).
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ignatiliya1/saltator/main/install.sh | bash
+```
+
+or
+
+```sh
+git clone https://github.com/ignatiliya1/saltator
+cd saltator
+./install.sh
+```
+
+<div align="center">
+
+![installer](docs/installer.png)
+
+</div>
+
+The installer shows what it will do before it does anything:
+
+| row | |
+|---|---|
+| Package overview | every package it needs and whether you have it (`Enter` to look) |
+| Compositor | Umbriel, Hyprland or both |
+| Compositor config | use saltator's config (yours is backed up) or keep yours |
+| SDDM login screen | install the login theme |
+| Wallpaper pack | generate 6 original grayscale wallpapers into `~/Pictures/Wallpapers/saltator` |
+| Cozette font | download it from its GitHub release |
+| Extras | visualizer, recording, OCR, QR, night light, brightness, lyrics, music player |
+
+AUR packages (Umbriel, a few extras) need `yay` or `paru`. Before it changes anything, the
+installer makes a backup in `~/.local/share/saltator/backups/`. **Uninstall** puts your old
+configs back. Without the TUI: `./install.sh --install` or `./install.sh --uninstall`.
+
+Then log in to Umbriel or Hyprland. saltator starts with it.
+
+## Keys
+
+`Super` is the main key. These are the Umbriel binds; Hyprland has the same ones.
+
+| keys | |
+|---|---|
+| `Super+R` | launcher |
+| `Super+S` | control panel |
+| `Super+,` | settings |
+| `Super+Shift+W` | wallpaper picker |
+| `Super+N` | notifications |
+| `Super+V` | clipboard history |
+| `Super+Q` | terminal (foot) |
+| `Super+B` | browser |
+| `Super+C` | close window |
+| `Super+Z` / `Super+Alt+F` | float / maximize |
+| `Super+1..0`, `Super+Shift+1..0` | workspace, move window there |
+| `Super+arrows`, `Super+Shift+arrows` | focus, move |
+| `Super+L` | lock |
+| `Super+P`, `Super+Shift+P`, `Super+Alt+P` | screenshot area / edit / full |
+| `Super+Shift+S` | capture bar (screenshot or record) |
+| `Super+Ctrl+R` | record an area (again to stop) |
+| `Super+Shift+C` | color picker |
+| `Super+Shift+T`, `Super+Alt+Q` | text / QR code from the screen |
+| `Super+A`, `Super+M`, `Super+Shift+M` | visualizer, lyrics, music |
+| `Super+Shift+N` / `Super+Shift+I` | night light / keep awake |
+| `Super+Shift+G` | game mode |
+| `Super+Shift+R` | restart the shell |
+| `Super+Shift+E` | log out |
+
+## Commands
+
+Everything is also a command, so you can bind it anywhere:
+
+```
+saltator theme <image> [--hue teal] [--original]   recolor everything from a picture
+saltator panel [sound|screen|wifi|bt|tools]        control panel
+saltator launcher | wall | settings | notifs       popups
+saltator lock | shot [area|full|edit] | rec | pick | ocr | qr
+saltator night | awake | game | bright [+5|-5]
+saltator remind 25m tea                            reminders (also: 18:30, "tmr 9")
+saltator sddm install                              login screen theme
+saltator on | off                                  switch to saltator / back to your old config
+```
+
+`saltator` with no arguments lists them all.
+
+## Files
+
+| | |
+|---|---|
+| `~/.config/saltator/` | the shell (QML), color generator, scripts, `settings.json` |
+| `~/.local/bin/saltator` | the command |
+| `~/.config/umbriel/config.saltator.toml` | Umbriel config |
+| `~/.config/hypr/` | Hyprland config (Lua, Hyprland 0.57+) |
+| `~/.local/state/saltator/` | current wallpaper, palette, agenda |
+
+## Credits
+
+[Quickshell](https://quickshell.org) · [Umbriel](https://aur.archlinux.org/packages/umbriel-git) ·
+[Hyprland](https://hyprland.org) · [Cozette](https://github.com/the-moonwitch/Cozette) ·
+[awww](https://github.com/LGFae/awww) · [matugen](https://github.com/InioX/matugen) ·
+[lrclib](https://lrclib.net) for lyrics. The Telegram theme base in `config/saltator/telegram/` is
+Telegram Desktop's night theme (GPL-3.0).
+
+MIT license.

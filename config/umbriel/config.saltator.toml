@@ -1,0 +1,198 @@
+# saltator for Umbriel: bspwm-ish duotone tiling. Colors come from saltator-colors.toml (written by `saltator`).
+# Switch back with: saltator off
+# Reference: https://docs.noctalia.dev/umbriel/
+# Check with: umbriel config validate
+
+[general]
+autostart = [
+  "bash -c 'wl-paste --type text --watch cliphist store'",
+  "bash -c 'wl-paste --type image --watch cliphist store'",
+  "saltator session",
+]
+
+[environment]
+XCURSOR_THEME = "default"
+XCURSOR_SIZE = "24"
+NIXOS_OZONE_WL = "1"
+QT_QPA_PLATFORMTHEME = "qt6ct"
+
+# ------------------------------------------------------------------------------
+# Outputs: Umbriel picks the preferred mode for every monitor. Set your own like this:
+# [output.DP-1]
+# mode = "1920x1080@143.997"
+# position = [0, 0]
+# scale = 1.0
+
+# ------------------------------------------------------------------------------
+# Input
+[input.keyboard]
+layout = "us"
+options = "grp:alt_shift_toggle"
+
+[input.touchpad]
+tap = true
+natural_scroll = true
+accel_profile = "flat"
+click_method = "clickfinger"
+
+[input.focus]
+follows_mouse = "sloppy"
+
+[input.cursor]
+theme = "default"
+size = 24
+
+# ------------------------------------------------------------------------------
+# Look: dwindle tiling, light inner border + dark outer ring, big gaps
+[include.optional]
+files = ["saltator-colors.toml", "game-mode.toml"]
+
+[appearance]
+prefer_no_csd = true
+border_width = 2
+outer_border_width = 2
+corner_radius = 0
+
+[layout]
+mode = "dwindle"
+gap = 18
+extent_presets = [0.333, 0.5, 0.667]
+
+[layout.dwindle]
+preserve_split = false
+
+# ------------------------------------------------------------------------------
+# Keybinds (this table replaces all built-in binds)
+[keybinds]
+
+# Apps
+"Mod+Q" = { action = "spawn foot", repeat = false }
+"Mod+A" = { action = "spawn saltator cava", repeat = false }
+"Mod+Alt+A" = { action = "spawn saltator cava blocks", repeat = false }
+"Mod+Ctrl+A" = { action = "spawn saltator cava bands", repeat = false }
+"Mod+Shift+W" = { action = "spawn saltator wall", repeat = false }
+"Mod+S" = { action = "spawn saltator panel", repeat = false }
+"Mod+Comma" = { action = "spawn saltator settings", repeat = false }
+"Mod+V" = { action = "spawn saltator clip", repeat = false }
+"Mod+N" = { action = "spawn saltator notifs", repeat = false }
+"Mod+B" = { action = "spawn xdg-open https://", repeat = false }
+"Mod+Backspace" = { action = "overview-toggle", repeat = false }
+"Mod+C" = { action = "window-close", repeat = false }
+"Mod+Alt+F" = { action = "window-toggle-maximize-to-edges", repeat = false }
+"Mod+Z" = { action = "window-toggle-floating", repeat = false }
+"Mod+T" = { action = "workspace-set-layout toggle", repeat = false }
+
+# Brightness
+"Mod+F11" = { action = "spawn saltator bright -5", allow_when_locked = true }
+"Mod+F12" = { action = "spawn saltator bright +5", allow_when_locked = true }
+
+# Screenshots
+"Mod+P" = { action = "spawn saltator shot area", repeat = false }
+"Mod+Shift+P" = { action = "spawn saltator shot edit", repeat = false }
+"Mod+Alt+P" = { action = "spawn saltator shot full", repeat = false }
+"Mod+Shift+S" = { action = "spawn saltator capture", repeat = false }
+"Mod+Shift+R" = { action = "spawn saltator restart", repeat = false }
+"Mod+Ctrl+R" = { action = "spawn saltator rec", repeat = false }
+"Mod+Shift+Alt+R" = { action = "spawn saltator rec full", repeat = false }
+"Mod+Shift+C" = { action = "spawn saltator pick", repeat = false }
+"Mod+Shift+T" = { action = "spawn saltator ocr", repeat = false }
+"Mod+Alt+Q" = { action = "spawn saltator qr", repeat = false }
+"Mod+Shift+N" = { action = "spawn saltator night", repeat = false }
+"Mod+Shift+I" = { action = "spawn saltator awake", repeat = false }
+
+# Lock
+"Mod+L" = { action = "spawn saltator lock", repeat = false }
+
+# Media / volume
+"Mod+Space" = { action = "spawn playerctl play-pause", repeat = false }
+"Mod+Alt+Left" = { action = "spawn playerctl previous", allow_when_locked = true }
+"Mod+Alt+Right" = { action = "spawn playerctl next", allow_when_locked = true }
+"Mod+Alt+Up" = { action = "spawn wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+", allow_when_locked = true }
+"Mod+Alt+Down" = { action = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", allow_when_locked = true }
+"Mod+Alt+M" = { action = "spawn wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", allow_when_locked = true, repeat = false }
+"XF86AudioRaiseVolume" = { action = "spawn wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+", allow_when_locked = true }
+"XF86AudioLowerVolume" = { action = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", allow_when_locked = true }
+"XF86AudioMute" = { action = "spawn wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", allow_when_locked = true, repeat = false }
+"XF86AudioPlay" = { action = "spawn playerctl play-pause", allow_when_locked = true, repeat = false }
+"XF86AudioPause" = { action = "spawn playerctl play-pause", allow_when_locked = true, repeat = false }
+"XF86AudioNext" = { action = "spawn playerctl next", allow_when_locked = true }
+"XF86AudioPrev" = { action = "spawn playerctl previous", allow_when_locked = true }
+
+# Panels (saltator replacements for serpantinum ones)
+"Mod+R" = { action = "spawn saltator launcher", repeat = false }
+"Mod+M" = { action = "spawn saltator lyrics", repeat = false }
+"Mod+Shift+M" = { action = "spawn saltator music", repeat = false }
+
+# Focus (left/right cross onto the other monitor at the edge, like niri)
+"Mod+Left" = "window-focus-or-output-left"
+"Mod+Right" = "window-focus-or-output-right"
+"Mod+Up" = "window-focus-or-workspace-up"
+"Mod+Down" = "window-focus-or-workspace-down"
+
+# Move
+"Mod+Shift+Left" = "window-move-or-output-left"
+"Mod+Shift+Right" = "window-move-or-output-right"
+"Mod+Shift+Up" = "column-move-to-workspace-previous"
+"Mod+Shift+Down" = "column-move-to-workspace-next"
+
+# Resize (niri: column width / window height +-5%)
+"Mod+Ctrl+Left" = "window-modify-primary-extent -0.05"
+"Mod+Ctrl+Right" = "window-modify-primary-extent +0.05"
+"Mod+Ctrl+Up" = "window-modify-secondary-extent -0.05"
+"Mod+Ctrl+Down" = "window-modify-secondary-extent +0.05"
+
+# Workspaces (native; serpantinum's workspace helper only knows niri/sway/hyprland)
+"Mod+1" = "workspace-switch 1"
+"Mod+2" = "workspace-switch 2"
+"Mod+3" = "workspace-switch 3"
+"Mod+4" = "workspace-switch 4"
+"Mod+5" = "workspace-switch 5"
+"Mod+6" = "workspace-switch 6"
+"Mod+7" = "workspace-switch 7"
+"Mod+8" = "workspace-switch 8"
+"Mod+9" = "workspace-switch 9"
+"Mod+0" = "workspace-switch 10"
+"Mod+Shift+1" = "window-move-to-workspace 1"
+"Mod+Shift+2" = "window-move-to-workspace 2"
+"Mod+Shift+3" = "window-move-to-workspace 3"
+"Mod+Shift+4" = "window-move-to-workspace 4"
+"Mod+Shift+5" = "window-move-to-workspace 5"
+"Mod+Shift+6" = "window-move-to-workspace 6"
+"Mod+Shift+7" = "window-move-to-workspace 7"
+"Mod+Shift+8" = "window-move-to-workspace 8"
+"Mod+Shift+9" = "window-move-to-workspace 9"
+"Mod+Shift+0" = "window-move-to-workspace 10"
+
+# Escape hatches (umbriel has no default quit otherwise)
+"Mod+Shift+E" = "session-quit"
+"Mod+Shift+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true, repeat = false }
+"Mod+Shift+Slash" = { action = "cheatsheet-toggle", repeat = false }
+
+# Gaming mode: every key goes to the game; only Mod+Shift+G (and media keys) still work
+"Mod+Shift+G" = { action = "submap game", repeat = false }
+"submap[game],Mod+Shift+G" = { action = "submap reset", repeat = false }
+"submap[game],Mod+Space" = { action = "spawn playerctl play-pause", repeat = false }
+"submap[game],Mod+Alt+Left" = { action = "spawn playerctl previous", allow_when_locked = true }
+"submap[game],Mod+Alt+Right" = { action = "spawn playerctl next", allow_when_locked = true }
+"submap[game],Mod+Alt+Up" = { action = "spawn wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+", allow_when_locked = true }
+"submap[game],Mod+Alt+Down" = { action = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", allow_when_locked = true }
+"submap[game],Mod+Alt+M" = { action = "spawn wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", allow_when_locked = true, repeat = false }
+"submap[game],XF86AudioRaiseVolume" = { action = "spawn wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+", allow_when_locked = true }
+"submap[game],XF86AudioLowerVolume" = { action = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", allow_when_locked = true }
+"submap[game],XF86AudioMute" = { action = "spawn wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", allow_when_locked = true, repeat = false }
+"submap[game],XF86AudioPlay" = { action = "spawn playerctl play-pause", allow_when_locked = true, repeat = false }
+"submap[game],XF86AudioPause" = { action = "spawn playerctl play-pause", allow_when_locked = true, repeat = false }
+"submap[game],XF86AudioNext" = { action = "spawn playerctl next", allow_when_locked = true }
+"submap[game],XF86AudioPrev" = { action = "spawn playerctl previous", allow_when_locked = true }
+
+# saltator settings window (quickshell FloatingWindow, matched by title): float it at a fixed size
+[[window_rule]]
+match.title = "^saltator settings$"
+default_floating = true
+default_floating_size_px = { width = 1000, height = 680 }
+
+# saltator screenshot editor (quickshell FloatingWindow, matched by title)
+[[window_rule]]
+match.title = "^saltator shot$"
+default_floating = true
+default_floating_size_px = { width = 1400, height = 860 }

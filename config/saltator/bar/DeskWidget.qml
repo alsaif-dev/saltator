@@ -1,0 +1,541 @@
+// one desktop card (Desktop.qml places them, DeskEditor.qml shows live copies while editing)
+// ctx = the screen's Desktop scope (player, lyrics, cava bars, clock), inst = its desktop_widgets entry
+import QtQuick
+import Quickshell
+import Quickshell.Services.Mpris
+
+Item {
+    id: dw
+
+    required property var ctx
+    property var inst: ({})
+    property bool editing: false
+    readonly property string key: inst.key ?? ""
+    readonly property bool frame: inst.frame ?? true
+    readonly property int h: inst.h || (Theme.deskInfo(key).h ?? 0)
+    // cards with nothing to show (no player, no lyrics) hide; the editor keeps a placeholder
+    readonly property bool shown: !!loader.item && loader.item.shown
+
+    width: inst.w || 300
+    implicitHeight: loader.item ? loader.item.implicitHeight : 0
+    scale: inst.scale || 1
+    transformOrigin: Item.TopLeft
+    // "opacity" in the editor fades only the card's background; text, meters and bars stay solid
+    readonly property real bg: inst.opacity ?? 1
+
+    Loader {
+        id: loader
+        width: parent.width
+        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText })[dw.key] ?? null
+    }
+
+    // bordered card like the popups, with a spaced heading
+    component Card: Rectangle {
+        id: card
+        property string title: ""
+        property bool clickable: false
+        property bool shown: true
+        property bool framed: true
+        property bool editing: false
+        property real bg: 1
+        // free height from the editor (0 = as tall as the content); availH = room for the content below the title
+        property int boxH: 0
+        // frameless cards drop the padding too, so bare content (cava bars) reaches the card's edges
+        readonly property int pad: framed ? 14 : 0
+        readonly property int padTop: title ? (framed ? 32 : 20) : pad
+        readonly property int chrome: framed ? (title ? 46 : 32) : padTop
+        readonly property real availH: boxH > 0 ? Math.max(8, boxH - chrome) : 0
+        // content taller than the box shrinks to fit; shorter content is centered (cards stretch their own rows)
+        readonly property real fit: availH > 0 && inner.implicitHeight > availH ? availH / inner.implicitHeight : 1
+        signal clicked()
+        signal wheel(int delta)
+        default property alias content: inner.data
+        width: parent ? parent.width : 0
+        implicitHeight: boxH > 0 ? boxH : inner.implicitHeight + chrome
+        color: "transparent"
+
+        Rectangle { anchors.fill: parent; color: Theme.c.outer; opacity: card.framed ? card.bg : 0 }
+        Rectangle { anchors.fill: parent; anchors.margins: 2; color: Theme.c.bg; opacity: card.framed ? card.bg : 0 }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: card.framed ? 2 : 0
+            color: "transparent"
+            border.width: card.framed ? 2 : 0
+            border.color: area.containsMouse ? Theme.c.bright : Theme.c.fg
+
+            // under the content, so day cells etc. can take their own clicks
+            MouseArea {
+                id: area
+                anchors.fill: parent
+                enabled: card.clickable && !card.editing
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: card.clicked()
+                onWheel: w => card.wheel(w.angleDelta.y)
+            }
+
+            GradText {
+                visible: !!card.title
+                x: card.pad; y: card.framed ? 12 : 0
+                raw: card.title
+                font.family: Theme.font
+                font.pixelSize: 13
+                font.letterSpacing: 2
+                color: Theme.c.mid
+                gradAny: true
+            }
+            Column {
+                id: inner
+                x: card.pad
+                y: card.padTop + (card.availH > 0 ? Math.max(0, (card.availH - implicitHeight * card.fit) / 2) : 0)
+                width: (parent.width - 2 * card.pad) / card.fit
+                scale: card.fit
+                transformOrigin: Item.TopLeft
+                spacing: 6
+            }
+        }
+    }
+
+    component Stat: Item {
+        property string label: ""
+        property string value: ""
+        property real fill: 0
+        property real rowH: 16
+        width: parent.width
+        height: rowH
+        GradText {
+            width: 40
+            anchors.verticalCenter: parent.verticalCenter
+            raw: parent.label
+            grad: false
+            // the row's fade starts here (theme color), runs along the meter, ends white at the value
+            font.family: Theme.font; font.pixelSize: 13
+            color: Theme.gradText || Theme.barGrad ? Theme.c.fg : Theme.c.dim
+        }
+        Meter {
+            x: 40
+            width: parent.width - 40 - 56
+            height: Math.max(6, Math.round(parent.rowH * 0.62))
+            anchors.verticalCenter: parent.verticalCenter
+            cells: 16
+            value: parent.fill
+            enabled: false
+        }
+        GradText {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            raw: parent.value
+            grad: false
+            // the row reads label -> bar -> value as one fade, so the value sits at the white end
+            font.family: Theme.font; font.pixelSize: 13
+            color: Theme.gradText || Theme.barGrad ? Theme.shade(Theme.c.fg, 0.85) : Theme.c.fg
+        }
+    }
+
+    Component {
+        id: cClock
+        Card {
+            id: clockCard
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            clickable: true
+            onClicked: Theme.toggle("timer", ctx.modelData.name)
+            readonly property real px: availH > 0
+                ? Math.max(16, Math.min((availH - 24) / 1.2, (width - 2 * pad) / 3.6))
+                : 64
+            GradText {
+                raw: Qt.formatDateTime(ctx.now, "HH:mm")
+                font.family: Theme.font
+                // whole multiples of cozette's 13px grid stay crisp
+                font.pixelSize: Math.max(13, Math.round(clockCard.px / 13) * 13)
+                font.bold: true
+                color: Theme.c.bright
+                GradText {
+                    anchors.left: parent.right
+                    anchors.leftMargin: 6
+                    anchors.baseline: parent.baseline
+                    raw: Qt.formatDateTime(ctx.now, "ss")
+                    font.family: Theme.font; font.pixelSize: Math.max(13, Math.round(clockCard.px * 0.31 / 13) * 13); color: Theme.c.mid
+                }
+            }
+            GradText {
+                raw: Qt.formatDateTime(ctx.now, "dddd  dd MMMM yyyy").toUpperCase()
+                font.family: Theme.font
+                font.pixelSize: 13
+                font.letterSpacing: 2
+                color: Theme.c.fg
+            }
+            // next timers / reminders (click the clock to manage them)
+            Repeater {
+                model: Agenda.running.slice(0, 3)
+                GradText {
+                    required property var modelData
+                    width: parent.width
+                    elide: Text.ElideRight
+                    raw: "⏲ " + Agenda.left(modelData.due) + "  " + modelData.text
+                    font.family: Theme.font; font.pixelSize: 13; color: Theme.c.bright
+                }
+            }
+            GradText {
+                visible: Agenda.rung.length > 0
+                raw: "⏰ " + Agenda.rung.map(i => i.text).join(", ")
+                width: parent.width
+                elide: Text.ElideRight
+                font.family: Theme.font; font.pixelSize: 13; font.bold: true; color: Theme.c.bright
+            }
+        }
+    }
+    // ---- clock
+
+    Component {
+        id: cCalendar
+        Card {
+            id: cal
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            // scroll to page months, click the title area to come back; click a day for its tasks/holidays
+            property int offset: 0
+            readonly property var page: new Date(ctx.now.getFullYear(), ctx.now.getMonth() + offset, 1)
+            title: Qt.formatDateTime(page, "MMMM yyyy").toUpperCase() + (offset ? "  ·  BACK" : "")
+            clickable: true
+            onClicked: offset = 0
+            onWheel: d => offset += d > 0 ? -1 : 1
+            readonly property int year: page.getFullYear()
+            readonly property int month: page.getMonth()
+            readonly property int today: offset === 0 ? ctx.now.getDate() : (offset < 0 ? 99 : 0)
+            readonly property int lead: (new Date(year, month, 1).getDay() + 6) % 7
+            readonly property int days: new Date(year, month + 1, 0).getDate()
+            readonly property int rows: Math.ceil((lead + days) / 7)
+            readonly property real cellH: availH > 0 ? Math.max(14, (availH - 15 - 2 * rows) / rows) : 22
+
+            Grid {
+                columns: 7
+                spacing: 2
+                Repeater {
+                    model: ["mo", "tu", "we", "th", "fr", "sa", "su"]
+                    GradText {
+                        required property string modelData
+                        required property int index
+                        width: Math.floor((cal.width - 32 - 12) / 7)
+                        horizontalAlignment: Text.AlignHCenter
+                        grad: false
+                        raw: modelData
+                        font.family: Theme.font; font.pixelSize: 13
+                        color: index >= 5 ? Theme.c.mid : Theme.c.dim
+                    }
+                }
+                Repeater {
+                    model: cal.lead + cal.days
+                    Rectangle {
+                        required property int index
+                        readonly property int day: index - cal.lead + 1
+                        readonly property bool isToday: day === cal.today
+                        readonly property string iso: cal.year + "-" + String(cal.month + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0")
+                        readonly property bool hasTask: { Agenda.items; return day > 0 && Agenda.tasksOn(iso).some(t => !t.done); }
+                        readonly property bool holiday: day > 0 && Agenda.hasHoliday(iso)
+                        // gradient runs across the week (monday theme color -> sunday white), one color per number
+                        readonly property real t: (index % 7) / 6
+                        width: Math.floor((cal.width - 32 - 12) / 7)
+                        height: Math.round(cal.cellH)
+                        color: isToday ? Theme.c.fg : "transparent"
+                        border.width: dayArea.containsMouse && !isToday ? 1 : 0
+                        border.color: Theme.c.fg
+                        // whole pixels: the bitmap font smears on half-pixel positions
+                        Text {
+                            x: Math.round((parent.width - width) / 2)
+                            y: Math.round((parent.height - height) / 2) - 1
+                            visible: parent.day > 0
+                            text: parent.day
+                            font.family: Theme.font; font.pixelSize: 13
+                            font.bold: parent.isToday || parent.holiday
+                            font.underline: parent.holiday
+                            color: parent.isToday ? Theme.c.bg
+                                : parent.day < cal.today ? Theme.c.dim
+                                : Theme.gradText ? Theme.shade(parent.holiday ? Theme.c.bright : Theme.c.fg, parent.t * 0.9)
+                                : parent.holiday ? Theme.c.bright : Theme.c.fg
+                        }
+                        // task marker
+                        Rectangle {
+                            visible: parent.hasTask
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 1
+                            width: 4; height: 3
+                            color: parent.isToday ? Theme.c.bg : Theme.c.bright
+                        }
+                        MouseArea {
+                            id: dayArea
+                            anchors.fill: parent
+                            enabled: parent.day > 0 && !dw.editing
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                Theme.calDate = parent.iso;
+                                Theme.output = ctx.modelData.name;
+                                Theme.open = "cal";
+                            }
+                            onWheel: w => cal.offset += w.angleDelta.y > 0 ? -1 : 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // ---- calendar: current month, monday first, today inverted
+
+    Component {
+        id: cStats
+        Card {
+            id: statsCard
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            title: "SYSTEM" + (SysInfo.uptime ? "  ·  UP " + SysInfo.uptime.toUpperCase() : "")
+            readonly property int rows: 3 + (SysInfo.temp > 0 ? 1 : 0) + (SysInfo.battery >= 0 ? 1 : 0)
+            readonly property real rowH: availH > 0 ? Math.max(12, (availH - 6 * (rows - 1)) / rows) : 16
+            Stat { rowH: statsCard.rowH; label: "CPU"; value: SysInfo.cpu + "%"; fill: SysInfo.cpu / 100 }
+            Stat {
+                rowH: statsCard.rowH
+                label: "RAM"
+                value: SysInfo.ramUsed.toFixed(1) + "G"
+                fill: SysInfo.ramTotal ? SysInfo.ramUsed / SysInfo.ramTotal : 0
+            }
+            Stat { rowH: statsCard.rowH; visible: SysInfo.temp > 0; label: "TMP"; value: SysInfo.temp + "°"; fill: SysInfo.temp / 100 }
+            Stat { rowH: statsCard.rowH; label: "DSK"; value: SysInfo.disk + "%"; fill: SysInfo.disk / 100 }
+            Stat { rowH: statsCard.rowH; visible: SysInfo.battery >= 0; label: "BAT"; value: SysInfo.battery + "%"; fill: SysInfo.battery / 100 }
+        }
+    }
+    // ---- system meters
+
+    Component {
+        id: cMedia
+        Card {
+            id: media
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            shown: ctx.player !== null && !!ctx.player.trackTitle
+            readonly property real art: availH > 0 ? Math.max(32, Math.min(availH - 44, width * 0.45)) : 64
+            title: "NOW PLAYING" + (ctx.player?.identity ? "  ·  " + ctx.player.identity.toUpperCase() : "")
+
+            Row {
+                width: parent.width
+                spacing: 12
+                Rectangle {
+                    visible: !!ctx.player?.trackArtUrl
+                    width: media.art; height: media.art
+                    color: Theme.c.bg_alt
+                    border.width: 1
+                    border.color: Theme.c.fg
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        source: ctx.player?.trackArtUrl ?? ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        sourceSize.width: 128
+                        sourceSize.height: 128
+                    }
+                }
+                Column {
+                    width: parent.width - (ctx.player?.trackArtUrl ? media.art + 12 : 0)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+                    GradText {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        raw: ctx.player?.trackTitle ?? ""
+                        font.family: Theme.font; font.pixelSize: 13; font.bold: true; color: Theme.c.bright
+                    }
+                    GradText {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        raw: ctx.player?.trackArtist ?? ""
+                        font.family: Theme.font; font.pixelSize: 13; color: Theme.c.fg
+                    }
+                }
+            }
+            Meter {
+                visible: !!ctx.player?.lengthSupported && ctx.player.length > 0
+                width: parent.width
+                height: 6
+                cells: 30
+                value: ctx.player && ctx.player.length > 0 ? ctx.player.position / ctx.player.length : 0
+                onMoved: v => { if (ctx.player?.canSeek) ctx.player.position = v * ctx.player.length; }
+            }
+            Row {
+                spacing: 6
+                Block { text: "<<"; onClicked: if (ctx.player?.canGoPrevious) ctx.player.previous() }
+                Block {
+                    width: 70
+                    text: ctx.player?.isPlaying ? "pause" : "play"
+                    on: !!ctx.player?.isPlaying
+                    onClicked: if (ctx.player?.canTogglePlaying) ctx.player.togglePlaying()
+                }
+                Block { text: ">>"; onClicked: if (ctx.player?.canGoNext) ctx.player.next() }
+            }
+        }
+    }
+    // ---- now playing: art, title/artist, position, controls
+
+    Component {
+        id: cLyrics
+        Card {
+            id: lyrCard
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            // hidden for tracks without lyrics (instrumentals), cava stays
+            shown: !!ctx.player?.trackTitle && ctx.lyricsState !== "none"
+
+            Item {
+                id: lyrBox
+                width: parent.width
+                height: lyrCard.availH > 0 ? lyrCard.availH : 270
+                clip: true
+
+                GradText {
+                    visible: ctx.lyrics.length === 0
+                    anchors.centerIn: parent
+                    raw: ctx.player?.trackTitle ? "looking up lyrics..." : "lyrics"
+                    font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
+                }
+
+                Column {
+                    id: lyrCol
+                    width: parent.width
+                    spacing: 2
+                    readonly property Item cur: ctx.lyricIndex >= 0 ? lyrRep.itemAt(ctx.lyricIndex) : null
+                    y: cur ? Math.round(lyrBox.height / 2 - cur.y - cur.height / 2) : 0
+                    Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+
+                    Repeater {
+                        id: lyrRep
+                        model: ctx.lyrics
+                        GradText {
+                            required property var modelData
+                            required property int index
+                            readonly property bool current: index === ctx.lyricIndex
+                            width: lyrCol.width
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            raw: modelData.text
+                            font.family: Theme.font
+                            font.pixelSize: 13
+                            font.bold: current
+                            color: current ? Theme.c.bright : index < ctx.lyricIndex ? Theme.c.dim : Theme.c.fg
+                        }
+                    }
+                }
+
+                // fade lines in and out at the edges instead of cutting them
+                Rectangle {
+                    width: parent.width; height: 24
+                    opacity: dw.frame ? dw.bg : 0
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: Theme.c.bg }
+                        GradientStop { position: 1; color: "transparent" }
+                    }
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width; height: 24
+                    opacity: dw.frame ? dw.bg : 0
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "transparent" }
+                        GradientStop { position: 1; color: Theme.c.bg }
+                    }
+                }
+            }
+        }
+    }
+    // ---- lyrics: current line centered and bright, the rest scrolls past
+
+    Component {
+        id: cCava
+        Card {
+            id: cavaCard
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            Item {
+                id: cavaBox
+                width: parent.width
+                height: cavaCard.availH > 0 ? cavaCard.availH : 130
+                // wider card = more bars (about 15px each), resampled from cava's 64
+                readonly property int n: Math.max(3, Math.round(width / 15))
+                readonly property real bw: width / n
+                readonly property var vals: ctx.resample(ctx.bars, n)
+                readonly property int rows: Math.max(1, Math.round(height / 6))
+
+                Row {
+                    anchors.bottom: parent.bottom
+                    Repeater {
+                        model: cavaBox.n
+                        Rectangle {
+                            required property int index
+                            readonly property real v: (cavaBox.vals[index] ?? 0) / 100
+                            anchors.bottom: parent.bottom
+                            width: cavaBox.bw
+                            // quantized to 6px steps for the blocky look; always a 2px floor
+                            height: Math.max(2, Math.round(v * cavaBox.height / 6) * 6)
+                            color: Theme.c.fg
+                            clip: true
+                            // gradient on: 6px bands, fg at the bottom -> white at the top of the card,
+                            // fixed to the card's height so a band is the same color in every bar
+                            Column {
+                                visible: Theme.barGrad
+                                anchors.bottom: parent.bottom
+                                width: parent.width
+                                Repeater {
+                                    model: Theme.barGrad ? cavaBox.rows : 0
+                                    Rectangle {
+                                        required property int index
+                                        width: parent.width
+                                        height: 6
+                                        color: Theme.shade(Theme.c.fg, (cavaBox.rows - 1 - index) / Math.max(1, cavaBox.rows - 1))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // ---- cava: square-stepped bars rising from the bottom
+
+    Component {
+        id: cText
+        Card {
+            id: textCard
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            GradText {
+                width: parent.width
+                // with a set height the words grow / shrink to fill it
+                height: textCard.availH > 0 ? textCard.availH : implicitHeight
+                fontSizeMode: textCard.availH > 0 ? Text.Fit : Text.FixedSize
+                minimumPixelSize: 8
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.WordWrap
+                raw: dw.inst.text || "text"
+                font.family: Theme.font
+                font.pixelSize: textCard.availH > 0 ? 403 : 26
+                font.bold: true
+                color: dw.inst.text ? Theme.c.bright : Theme.c.dim
+            }
+        }
+    }
+    // ---- text: one line (wraps) of the user's own words, edited in the edit toolbar
+}

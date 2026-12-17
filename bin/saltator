@@ -1,0 +1,668 @@
+#!/usr/bin/env bash
+# saltator — duotone tiling rice for Umbriel and Hyprland
+#
+#   saltator on [wallpaper] [--hue H]   switch to saltator (your old compositor config is kept)
+#   saltator off                        stop saltator, put your old compositor config back
+#   saltator theme [wallpaper] [--hue H] [--original|--duotone]
+#                                  recolor everything from a wallpaper; --original keeps the
+#                                  wallpaper as-is (no duotone filter), the choice is remembered
+#   saltator matugen                    push the wallpaper colors to every matugen app (runs after theme)
+#   saltator wall | panel [tab] | settings
+#                                  toggle the wallpaper picker / control panel (sound screen wifi bt tools) / settings
+#   saltator notifs | dnd | clear       notification center / do not disturb / clear history
+#   saltator timer | cal [YYYY-MM-DD]   timers & reminders / calendar day (tasks, holidays)
+#   saltator remind <when> [text]       e.g. `saltator remind 25m tea`, `saltator remind 18:30 call mom`, `saltator remind "tmr 9" gym`
+#   saltator clip                       clipboard history picker
+#   saltator game [on|off]              gaming mode: shortcuts off except Mod+Shift+G + media keys
+#   saltator barmenu [output]           bar widget/layout menu (same as right-clicking the bar)
+#   saltator cava [blocks|bands] | lyrics
+#   saltator launcher [=|>|/]           app launcher (= calculator, > run command, / clipboard history)
+#   saltator lock [preview]             lock screen (preview = look at it without locking, any key closes)
+#   saltator shot [area|full|edit]      screenshot -> clipboard + popup (edit / text / qr); edit opens the editor
+#   saltator qr                         read a QR code from a screen area -> clipboard
+#   saltator restart                    restart the shell (bar + desktop widgets), Mod+Shift+R
+#   saltator widgets                    toggle desktop widget edit mode (drag / resize / add cards)
+#   saltator rec [area|full]            start/stop screen recording with desktop audio (~/Videos/Recordings)
+#   saltator rec gif FILE               GIF of a recording, copied as a file
+#   saltator capture                    capture bar: screenshot / record, area or full screen
+#   saltator pick | ocr                 color picker / text from a screen area -> clipboard
+#   saltator night [on|off|toggle|K]    night light (K = color temperature, default 4000)
+#   saltator awake [on|off|toggle]      keep the screens on (pauses auto lock / screen off)
+#   saltator bright [get|N|+N|-N] [output|all]
+#                                  monitor brightness over DDC/CI (both monitors unless an output is given)
+#   saltator session                    autostart entry (wallpaper + bar)
+#   saltator dups [list]                trash duplicate wallpapers (same content), or just list them
+#   saltator sddm [install|sync|test]   login screen theme (follows every `saltator theme` once installed)
+#
+# --hue: auto (colors from the wallpaper), degrees (0-360), or a palette:
+#   violet wine denim slate moss sand mint peach sky plum lemon ocean rust ash forest dusk
+set -euo pipefail
+
+SALTATOR=~/.config/saltator
+STATE=~/.local/state/saltator
+UMB=~/.config/umbriel
+WALLDIR=~/Pictures/Wallpapers
+ANIMDIR=$WALLDIR/Animated
+mkdir -p "$SALTATOR" "$STATE"
+BARQML=$SALTATOR/bar/shell.qml
+
+log() { printf 'saltator: %s\n' "$*" >&2; }
+
+# ---- compositor glue: Umbriel or Hyprland (Lua config, ~/.config/hypr; ws/submap feed = saltator-hypr)
+is_hypr() { [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && pgrep -x Hyprland >/dev/null; }
+hyprd() { hyprctl dispatch "$1" >/dev/null; }
+comp_dpms() { if is_hypr; then hyprd "hl.dsp.dpms({action = \"$1\"})"; else umbriel msg "dpms-$1"; fi; }
+comp_submap() { if is_hypr; then hyprctl submap 2>/dev/null | sed 's/^default$//'; else umbriel submap 2>/dev/null; fi; }
+comp_set_submap() { if is_hypr; then hyprd "hl.dsp.submap(\"$1\")"; else umbriel msg submap "$1"; fi; }
+in_game() { if is_hypr; then [[ $(comp_submap) == game ]]; else [[ -f $UMB/game-mode.toml ]]; fi; }
+detach() { setsid -f "$@" >/dev/null 2>&1 </dev/null; }
+
+bar_start() {
+    # argv can be rewritten (/usr/bin/quickshell), so ask quickshell for its instances too
+    local p
+    for p in $(quickshell list -p "$SALTATOR/bar/shell.qml" 2>/dev/null | awk "/Process ID:/{print \$3}"); do kill "$p" 2>/dev/null || true; done
+    pkill -f "quickshell -p $SALTATOR/bar" 2>/dev/null || true
+    # the bar is the notification daemon now (Notifs.qml); swaync dbus-activates again once it's gone
+    pkill -x swaync 2>/dev/null || true
+    # software rendering: ~90 MB less RAM than the GPU path (driver buffers), and the bar is simple enough
+    # that it costs no extra CPU, even with the desktop cava card
+    detach env QT_QUICK_BACKEND=software quickshell -p "$SALTATOR/bar/shell.qml"
+}
+
+is_anim() { [[ ${1,,} =~ \.(mp4|webm|mkv|mov|gif)$ ]]; }
+
+# awww transition flags from settings: wall_transition (random | grow | outer | wipe | wave | fade | slide |
+# none) and wall_transition_speed (fast | normal | slow). random / grow / wipe ... pick a fresh angle or
+# spot every time, so no two changes look the same
+wall_transition() {
+    local kind speed dur
+    kind=$(jq -r '.wall_transition // "random"' "$SALTATOR/settings.json" 2>/dev/null || echo random)
+    speed=$(jq -r '.wall_transition_speed // "normal"' "$SALTATOR/settings.json" 2>/dev/null || echo normal)
+    case $speed in fast) dur=0.5 ;; slow) dur=1.6 ;; *) dur=0.9 ;; esac
+    [[ $kind == random ]] && kind=$(shuf -n1 -e grow outer wipe wave fade slide burn)
+    local pos angle
+    pos="0.$((RANDOM % 8 + 1)),0.$((RANDOM % 8 + 1))"
+    angle=$((RANDOM % 360))
+    case $kind in
+        none|burn) echo "--transition-type none" ;;   # burn: wall_burn plays it first, then a plain swap
+        grow|outer) echo "--transition-type $kind --transition-pos $pos --transition-duration $dur --transition-bezier .54,0,.34,.99" ;;
+        wipe) echo "--transition-type wipe --transition-angle $angle --transition-duration $dur --transition-bezier .54,0,.34,.99" ;;
+        wave) echo "--transition-type wave --transition-angle $angle --transition-wave $((RANDOM % 30 + 15)),$((RANDOM % 20 + 10)) --transition-duration $dur" ;;
+        fade) echo "--transition-type fade --transition-duration $dur --transition-bezier .4,0,.2,1" ;;
+        slide) echo "--transition-type $(shuf -n1 -e left right top bottom) --transition-duration $dur" ;;
+        *) echo "--transition-type grow --transition-duration $dur" ;;
+    esac
+}
+
+# burn transition: the old wallpaper chars and burns away along glowing ember edges (cloudy noise
+# threshold, ffmpeg) into the new one. played by mpvpaper over awww: the video holds the old picture
+# while awww swaps underneath, then ends on the new one and goes away
+wall_burn() {
+    local old=$STATE/wall.prev.png new=$STATE/wall.png dir=~/.cache/saltator/burn speed d e pid
+    [[ -f $old ]] || old=$new
+    speed=$(jq -r '.wall_transition_speed // "normal"' "$SALTATOR/settings.json" 2>/dev/null || echo normal)
+    case $speed in fast) d=0.8 ;; slow) d=2.0 ;; *) d=1.3 ;; esac
+    mkdir -p "$dir"
+    magick "$old" -resize 1280x720! "$dir/old.png" &
+    magick "$new" -resize 1280x720! "$dir/new.png" &
+    # coarse blobs + finer detail, so the burn front is ragged
+    magick \( -size 256x144 xc: +noise Random -channel G -separate +channel -blur 0x5 -resize 1280x720! \) \
+        \( -size 640x360 xc: +noise Random -channel G -separate +channel -blur 0x3 -resize 1280x720! \) \
+        -compose blend -define compose:args=70 -composite -auto-level "$dir/noise.png" &
+    wait
+    # burn front e(t); eq shifts the noise by it (+64 headroom) once per frame and lut does the rest:
+    # 2x faster than per-pixel geq, so the burn starts sooner
+    e="((t/$d)*300-25)"
+    ffmpeg -v error -y -loop 1 -i "$dir/old.png" -loop 1 -i "$dir/new.png" -loop 1 -i "$dir/noise.png" -filter_complex "
+        [2]format=gray,eq=eval=frame:brightness='(64-$e)/255',split=4[n1][n2][n3][n4];
+        [n1]lut=c0='clip((val-64)*12\,0\,255)'[mask];
+        [n2]lut=c0='255*max(0\,1-abs(val-67)/16)'[g];
+        [n4]lut=c0='255*max(0\,1-abs(val-66)/6)'[y];
+        [n3]lut=c0='255*if(gt(val\,64)\,max(0\,1-(val-64)/40)\,0)'[c];
+        [0]format=gbrp[o];[c]format=gbrp,negate,lutrgb=r='val*0.85+38':g='val*0.85+38':b='val*0.85+38'[cm];
+        [o][cm]blend=all_mode=multiply[oc];[1]format=gbrp[nw];[mask]format=gbrp[m3];
+        [nw][oc][m3]maskedmerge[mm];
+        [g]format=gbrp,colorchannelmixer=rr=1:gg=0.38:bb=0.05[gl];
+        [y]format=gbrp,colorchannelmixer=rr=1:gg=0.85:bb=0.45[yl];
+        [mm][gl]blend=all_mode=screen[m2];[m2][yl]blend=all_mode=screen,
+        tpad=start_duration=0.7:start_mode=clone,format=yuv420p" \
+        -t "$(echo "$d + 0.7" | bc)" -r 60 -c:v libx264 -preset ultrafast -crf 18 "$dir/burn.mp4" </dev/null || return 1
+    mpvpaper -o "no-audio keep-open=yes loop-file=no panscan=1.0 hwdec=auto-safe" '*' "$dir/burn.mp4" >/dev/null 2>&1 &
+    pid=$!
+    sleep 0.6   # mpvpaper is up showing the old picture: swap awww underneath
+    awww img "$new" --transition-type none 2>/dev/null || true
+    sleep "$(echo "$d + 0.4" | bc)"
+    kill "$pid" 2>/dev/null || true
+}
+
+# seconds until the wallpaper transition is done (awww img returns right away)
+wall_settle() {
+    case $(jq -r '.wall_transition_speed // "normal"' "$SALTATOR/settings.json" 2>/dev/null) in
+        fast) echo 0.7 ;; slow) echo 1.8 ;; *) echo 1.1 ;;
+    esac
+}
+
+wall_apply() {
+    pgrep -x awww-daemon >/dev/null || { detach awww-daemon; sleep 0.4; }
+    local flags
+    flags=$(wall_transition)
+    if [[ -f $STATE/wall.png && $flags == "--transition-type none" && $(jq -r '.wall_transition // "random"' "$SALTATOR/settings.json" 2>/dev/null) =~ ^(burn|random)$ ]] && wall_burn; then
+        :
+    else
+        [[ -f $STATE/wall.png ]] && awww img "$STATE/wall.png" $flags --transition-fps 144 2>/dev/null || true
+    fi
+    # animated wallpaper: mpvpaper plays on top of awww (newer background surface wins);
+    # wall.png (a frame of it) stays underneath for the lock screen / matugen
+    pkill -x mpvpaper 2>/dev/null || true
+    local anim
+    anim=$(cat "$STATE/anim" 2>/dev/null || true)
+    if [[ -n $anim && -f $anim ]]; then
+        # >1080p videos play from a cached 1080p copy (monitors are 1080p; 4K decode = more RAM)
+        local small
+        small=$(anim_small "$anim")
+        if [[ -f $small ]]; then anim=$small
+        elif [[ ! -f $small.skip ]]; then detach "$0" anim-shrink "$anim"; fi
+        sleep 0.2
+        # -p pauses while windows cover it (no CPU when tiled/fullscreen); small demuxer cache
+        # instead of mpv's 150 MiB default, which would hold a whole short loop in RAM
+        detach mpvpaper -p -o "no-audio loop panscan=1.0 hwdec=auto-safe cache=no demuxer-max-bytes=4MiB demuxer-max-back-bytes=0" '*' "$anim"
+    fi
+}
+
+# cache path of the 1080p copy, keyed by name + size like the thumbs
+anim_small() { echo ~/.cache/saltator/anim/"$(basename "$1")".$(stat -c %s "$1").mp4; }
+
+theme() {
+    local wall="" hue="" style
+    style=$(cat "$STATE/style" 2>/dev/null || echo duotone)
+    while (($#)); do
+        case $1 in
+            --hue) hue=$2; shift 2 ;;
+            --original) style=original; shift ;;
+            --duotone) style=duotone; shift ;;
+            --style) style=$2; shift 2 ;;
+            *) wall=$1; shift ;;
+        esac
+    done
+    local prev
+    prev=$(cat "$STATE/source" 2>/dev/null || true)
+    [[ -n $wall ]] || wall=$prev
+    [[ -n $wall ]] || { log "no wallpaper given (saltator theme <image>)"; exit 1; }
+    if [[ ! -f $wall ]]; then
+        # source was moved/deleted: recolor from the last generated duotone instead
+        [[ -f $STATE/wall.png ]] || { log "wallpaper not found: $wall"; exit 1; }
+        log "$(basename "$wall") is gone, reusing the current wallpaper"
+        cp "$STATE/wall.png" "$STATE/source.png"
+        wall=$STATE/source.png prev=$STATE/source.png
+    fi
+    wall=$(realpath "$wall")
+    # animated wallpapers play as-is: colors come from one frame, style isn't remembered
+    local src=$wall anim=""
+    if is_anim "$wall"; then
+        anim=$wall style=original
+        ffmpeg -v error -y -ss 1 -i "$wall" -frames:v 1 "$STATE/anim-frame.png" 2>/dev/null ||
+            ffmpeg -v error -y -i "$wall" -frames:v 1 "$STATE/anim-frame.png"
+        src=$STATE/anim-frame.png
+    fi
+    # original wallpapers take their colors from the image unless a hue is asked for explicitly;
+    # duotone keeps the previous hue when only re-theming the same wallpaper
+    if [[ -z $hue ]]; then
+        if [[ $style == original || $wall != "$prev" ]]; then hue=auto; else hue=$(cat "$STATE/hue" 2>/dev/null || echo auto); fi
+    fi
+    echo "$wall" >"$STATE/source"
+    echo "$hue" >"$STATE/hue"
+    if [[ -n $anim ]]; then echo "$anim" >"$STATE/anim"; else echo "$style" >"$STATE/style"; rm -f "$STATE/anim"; fi
+
+    # the outgoing picture, for the burn transition
+    [[ -f $STATE/wall.png ]] && cp -f "$STATE/wall.png" "$STATE/wall.prev.png"
+    python3 -I "$SALTATOR/gen.py" "$src" "$hue" "$style"
+    wall_apply
+    # everything heavy waits until the transition is over: app re-theming (vesktop/zen restyle, matugen ->
+    # every app, sddm, kitty/cava reloads) running alongside it starved awww + the compositor = stutter
+    detach bash -c 'sleep "$1"; exec nice -n 10 "$0" restyle' "$0" "$(wall_settle)"
+    log "themed from $(basename "$wall") ($style, hue: $(cat "$STATE/hue.resolved"))"
+}
+
+ipc() { quickshell ipc -p "$BARQML" call saltator "$@" >/dev/null 2>&1 || true; }
+note() { notify-send -a saltator "$@" 2>/dev/null || true; }
+
+# QR codes in an image: as is, inverted (light-on-dark codes), then blurred + thresholded both ways (dotted /
+# rounded styles, logos in the middle); first copy that decodes wins
+qrscan() {
+    local t v; t=$(mktemp -d)
+    for v in "" "-negate" "-colorspace gray -resize 200% -blur 0x3 -threshold 50%" "-colorspace gray -negate -resize 200% -blur 0x3 -threshold 50%"; do
+        # shellcheck disable=SC2086
+        magick "$1" $v "$t/q.png" 2>/dev/null && zbarimg -q --raw "$t/q.png" 2>/dev/null && { rm -rf "$t"; return 0; }
+    done
+    rm -rf "$t"; return 1
+}
+
+# ---- night light: wl-gammarelay-rs owns the gamma ramps, we set its Temperature over dbus
+gamma() { busctl --user -- "$1" rs.wl-gammarelay / rs.wl.gammarelay Temperature "${@:2}"; }
+night() {
+    local want=${1:-toggle} temp cur i
+    temp=$(cat "$STATE/night.temp" 2>/dev/null || echo 4000)
+    [[ $want == toggle ]] && { [[ -f $STATE/night ]] && want=off || want=on; }
+    [[ $want =~ ^[0-9]+$ ]] && { temp=$want; echo "$temp" >"$STATE/night.temp"; want=on; }
+    pgrep -f '^wl-gammarelay-rs' >/dev/null || detach wl-gammarelay-rs run
+    for i in {1..20}; do gamma get-property >/dev/null 2>&1 && break; sleep 0.1; done
+    case $want in
+        on) touch "$STATE/night" ;;
+        off) rm -f "$STATE/night"; temp=6500 ;;
+        *) echo "saltator night [on|off|toggle|K]"; exit 1 ;;
+    esac
+    # short fade instead of a hard switch
+    cur=$(gamma get-property | awk '{print $2}')
+    for i in 1 2 3 4 5 6 7 8; do gamma set-property q $((cur + (temp - cur) * i / 8)); sleep 0.03; done
+    ipc state night "$([[ -f $STATE/night ]] && echo 1 || echo 0)"
+}
+
+# ---- idle: the bar watches idle time itself (bar/Idle.qml, ext-idle-notify) using settings.json idle_lock /
+# idle_off minutes (0 = never), and calls `saltator idle lock|off`; `saltator awake` pauses it
+idle_start() { pkill -x hypridle 2>/dev/null || true; }   # old setups: hypridle is no longer used
+awake() {
+    local want=${1:-toggle}
+    [[ $want == toggle ]] && { [[ -f $STATE/awake ]] && want=off || want=on; }
+    case $want in
+        on) touch "$STATE/awake" ;;
+        off) rm -f "$STATE/awake" ;;
+        *) echo "saltator awake [on|off|toggle]"; exit 1 ;;
+    esac
+    ipc state awake "$([[ -f $STATE/awake ]] && echo 1 || echo 0)"
+}
+
+# output name -> i2c bus, cached since `ddcutil detect` takes a few seconds
+ddc_buses() {
+    local f=$STATE/ddc-buses
+    [[ ${1:-} == fresh || ! -s $f ]] &&
+        ddcutil detect --brief 2>/dev/null | awk '/I2C bus:/{b=$3; sub(".*i2c-","",b)} /DRM connector:/{c=$3; sub("^card[0-9]+-","",c); print c, b}' >"$f"
+    cat "$f"
+}
+
+bright() {
+    local arg=${1:-get} want=${2:-all} out bus cur max val
+    exec 9>"$STATE/ddc.lock"
+    flock 9
+    ddc_buses | while read -r out bus; do
+        [[ $want == all || $want == "$out" ]] || continue
+        if [[ $arg == get ]]; then
+            read -r _ _ _ cur max < <(ddcutil --bus "$bus" --skip-ddc-checks -t getvcp 10 2>/dev/null) || continue
+            echo "$out $((cur * 100 / max))"
+            continue
+        fi
+        case $arg in
+            [+-]*)
+                read -r _ _ _ cur max < <(ddcutil --bus "$bus" --skip-ddc-checks -t getvcp 10 2>/dev/null) || continue
+                val=$((cur * 100 / max + arg)) ;;
+            *) val=$arg ;;
+        esac
+        ((val < 0)) && val=0
+        ((val > 100)) && val=100
+        ddcutil --bus "$bus" --skip-ddc-checks --noverify setvcp 10 "$val" 2>/dev/null || { log "$out: DDC write failed (try: saltator bright fresh)"; continue; }
+        echo "$out $val"
+    done | tee "$STATE/bright.last"
+    # relative changes come from keys: show the OSD
+    [[ $arg == [+-]* ]] && ipc osd bright "$(awk 'NR==1{print $2}' "$STATE/bright.last")"
+    return 0
+}
+
+kitty_include() {
+    grep -q '^include saltator.conf' ~/.config/kitty/kitty.conf ||
+        printf '\n# saltator rice overrides (empty when saltator is off)\ninclude saltator.conf\n' >>~/.config/kitty/kitty.conf
+}
+
+case ${1:-} in
+    on)
+        shift
+        kitty_include
+        # no wallpaper yet: the first one in ~/Pictures/Wallpapers (the installer puts its pack there)
+        if [[ ! -f $STATE/source && $# -eq 0 ]]; then
+            first=$(find "$WALLDIR" -maxdepth 2 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) 2>/dev/null | sort | head -1)
+            [[ -n $first ]] || { log "no wallpaper: saltator on <image>"; exit 1; }
+            set -- "$first"
+        fi
+        theme "$@"
+        command -v serpantinumd >/dev/null && { serpantinumd stop >/dev/null 2>&1 || true; }
+        if [[ -d $UMB ]]; then
+            # keep whatever Umbriel config was there before saltator
+            [[ -f $UMB/config.toml && ! -f $UMB/config.pre-saltator.toml ]] && ! cmp -s "$UMB/config.toml" "$UMB/config.saltator.toml" &&
+                cp "$UMB/config.toml" "$UMB/config.pre-saltator.toml"
+            cp "$UMB/config.saltator.toml" "$UMB/config.toml"
+        fi
+        [[ -f ~/.config/cava/config ]] && sed -i "s/^theme = .*/theme = 'saltator'/" ~/.config/cava/config
+        bar_start
+        log "on. Mod+A cava, Mod+M lyrics, Mod+R launcher, Mod+Shift+W wallpaper"
+        ;;
+    off)
+        if [[ -f $UMB/config.pre-saltator.toml ]]; then cp "$UMB/config.pre-saltator.toml" "$UMB/config.toml"
+        elif [[ -f $UMB/config.serpantinum.toml ]]; then cp "$UMB/config.serpantinum.toml" "$UMB/config.toml"; fi
+        [[ -f ~/.config/cava/config ]] && sed -i "s/^theme = .*/theme = 'default'/" ~/.config/cava/config
+        # argv can be rewritten (/usr/bin/quickshell), so ask quickshell for its instances too
+    local p
+    for p in $(quickshell list -p "$SALTATOR/bar/shell.qml" 2>/dev/null | awk "/Process ID:/{print \$3}"); do kill "$p" 2>/dev/null || true; done
+    pkill -f "quickshell -p $SALTATOR/bar" 2>/dev/null || true
+        pkill -x awww-daemon 2>/dev/null || true
+        pkill -x mpvpaper 2>/dev/null || true
+        : >~/.config/kitty/saltator.conf; : >~/.config/foot/saltator.ini
+        pkill -USR1 -x kitty 2>/dev/null || true
+        command -v serpantinumd >/dev/null && detach serpantinumd start
+        log "off"
+        ;;
+    theme) shift; theme "$@" ;;
+    sddm) shift; exec "$SALTATOR/sddm/sync" "$@" ;;
+    restyle)
+        # second half of `saltator theme`, after the transition: apps follow the new colors
+        python3 -I "$SALTATOR/apps.py"   # vesktop + zen saltator colors
+        # live reloads: umbriel watches its config, kitty/cava take signals, bar watches colors.json
+        pkill -USR1 -x kitty 2>/dev/null || true
+        pkill -USR1 -x cava 2>/dev/null || true
+        [[ -w /usr/share/sddm/themes/saltator ]] && detach "$SALTATOR/sddm/sync"
+        exec "$0" matugen
+        ;;
+    matugen)
+        # matugen palette from the wallpaper on screen -> serpantinum's apptheme renders every installed app
+        # (gtk/qt/kde, btop, vscode, zen, nvim, fish, ...). gtk's serpantinum.css change also fires the
+        # cursor/prism/vesktop accent watchers. kitty, cava and rofi keep saltator's own colors on top.
+        exec 9>"$STATE/matugen.lock"
+        flock -n 9 || { log "matugen already running"; exit 0; }
+        SERP=~/.local/share/serpantinum/src
+        # optional: only with serpantinum's apptheme installed (gtk/qt/vscode/... recoloring)
+        [[ -f $SERP/scripts/theming/apptheme.py ]] || exit 0
+        PAL=~/.local/state/serpantinum/matugen/palette.json
+        mkdir -p ~/.cache/saltator "$(dirname "$PAL")"
+        {
+            date
+            # color-named wallpaper: gen.py's source color (same as the bar), else the image
+            src=$(cat "$STATE/source.color" 2>/dev/null)
+            if [[ -n $src ]]; then what=(color hex "$src"); else what=(image "$STATE/wall.png" --source-color-index 0); fi
+            matugen "${what[@]}" -c "$SERP/assets/matugen/config.toml" -m dark \
+                -t scheme-tonal-spot -j hex >"$PAL.tmp" && mv -f "$PAL.tmp" "$PAL"
+            apptheme=$SERP/scripts/theming/apptheme.py
+            # pass every installed app the settings allow: apptheme undoes (restores) apps missing from --enabled,
+            # so matugen off = empty list = everything saltator changed goes back
+            apps=$(python3 -I "$apptheme" list | python3 -Ic '
+import json, os, sys
+d = json.load(sys.stdin)
+try:
+    cfg = json.load(open(os.path.expanduser("~/.config/saltator/settings.json")))
+except Exception:
+    cfg = {}
+off = set(cfg.get("disabled_apps", []))
+on = cfg.get("matugen", True)
+print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") and a["id"] not in off))')
+            echo "apps: $apps"
+            python3 -I "$apptheme" apply --enabled "$apps" --mode dark --sync-color-scheme
+            # apptheme points cava at its own theme; saltator keeps cava on 'saltator'
+            grep -q '"saltator session"' "$UMB/config.toml" &&
+                sed -i "s/^theme = .*/theme = 'saltator'/" ~/.config/cava/config
+            # apptheme rewrote zen's serpantinum.css: put the saltator colors back on top
+            python3 -I "$SALTATOR/apps.py"
+            pkill -USR1 -x cava; pkill -USR1 -x kitty; true
+        } >~/.cache/saltator/matugen.log 2>&1
+        ;;
+    restart)
+        # restart just the shell (bar, desktop widgets, popups); notifications drop, the bar is their server
+        bar_start
+        ;;
+    session)
+        wall_apply; bar_start; detach "$0" thumbs
+        idle_start
+        [[ -f $STATE/night ]] && detach "$0" night on
+        ;;
+    status)
+        # toggle states for the bar (read once at startup)
+        printf '{"night":%s,"awake":%s,"rec":%s}\n' \
+            "$([[ -f $STATE/night ]] && echo true || echo false)" \
+            "$([[ -f $STATE/awake ]] && echo true || echo false)" \
+            "$(pgrep -x wf-recorder >/dev/null && echo true || echo false)"
+        ;;
+    night) night "${2:-toggle}" ;;
+    awake) awake "${2:-toggle}" ;;
+    idle)
+        # called by the bar (Idle.qml); game mode (controller input doesn't count as activity) skips them
+        [[ ${2:-} == restart ]] && { idle_start; exit 0; }
+        in_game && exit 0
+        case ${2:-} in
+            lock) exec "$0" lock ;;
+            off) comp_dpms off ;;
+        esac
+        ;;
+    wall) quickshell ipc -p "$BARQML" call saltator wall ;;
+    panel) if [[ -n ${2:-} ]]; then quickshell ipc -p "$BARQML" call saltator panelTab "$2"; else quickshell ipc -p "$BARQML" call saltator panel; fi ;;
+    settings) quickshell ipc -p "$BARQML" call saltator settings ;;
+    widgets) quickshell ipc -p "$BARQML" call saltator widgets ;;
+    notifs) quickshell ipc -p "$BARQML" call saltator notifs ;;
+    timer) quickshell ipc -p "$BARQML" call saltator timer ;;
+    cal) quickshell ipc -p "$BARQML" call saltator cal "${2:-}" ;;
+    remind) [[ -n ${2:-} ]] || { echo "saltator remind <when> [text]"; exit 1; }; quickshell ipc -p "$BARQML" call saltator remind "$2" "${*:3}" ;;
+    dnd) quickshell ipc -p "$BARQML" call saltator dnd ;;
+    clear) quickshell ipc -p "$BARQML" call saltator clearNotifs ;;
+    barmenu) quickshell ipc -p "$BARQML" call saltator barMenu "${2:-}" ;;
+    activity) quickshell ipc -p "$BARQML" call saltator activity "${2:-}" ;;
+    game)
+        cur=$(comp_submap || true)
+        want=${2:-toggle}
+        [[ $want == toggle ]] && { [[ $cur == game ]] && want=off || want=on; }
+        case $want in
+            on) [[ $cur == game ]] || comp_set_submap game ;;
+            off) [[ $cur == game ]] && comp_set_submap reset || true ;;
+            *) echo "saltator game [on|off]"; exit 1 ;;
+        esac ;;
+    dpms) comp_dpms "${2:-on}" ;;
+    quit) if is_hypr; then hyprd 'hl.dsp.exit()'; else umbriel msg session-quit; fi ;;
+    ws)
+        # bar click: workspace <index 1..10> on <output>
+        if is_hypr; then
+            # monitor N owns workspaces N*10+1 .. N*10+10 (saltator-hypr)
+            b=$(hyprctl monitors -j | jq --arg o "${3:-}" '(map(select(.name == $o))[0].id // 0) * 10')
+            hyprd "hl.dsp.focus({workspace = $((b + ${2:-1}))})"
+        else
+            umbriel msg workspace-switch "${2:-1}" ${3:+--output "$3"}
+        fi ;;
+    clip)
+        # clipboard history (cliphist is started by umbriel autostart)
+        pick=$(cliphist list | rofi -dmenu -i -p clip -display-columns 2 -theme "$SALTATOR/rofi.rasi") || exit 0
+        printf '%s' "$pick" | cliphist decode | wl-copy
+        ;;
+    anim-shrink)
+        # background: make the 1080p copy, then switch to it if that video is still the wallpaper
+        src=$2 small=$(anim_small "$2")
+        mkdir -p ~/.cache/saltator/anim
+        exec 9>"$small.lock"; flock -n 9 || exit 0
+        h=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$src" | head -1)
+        if [[ ${h:-0} -le 1080 && ${src,,} != *.gif ]]; then
+            : >"$small.skip"   # already small enough, play the original
+        elif ffmpeg -v error -y -i "$src" -vf "scale=-2:'min(1080,ih)'" -c:v libx264 -preset veryfast -crf 20 \
+                -pix_fmt yuv420p -an -movflags +faststart "$small.part.mp4" </dev/null; then
+            mv "$small.part.mp4" "$small"
+            [[ $(cat "$STATE/anim" 2>/dev/null) == "$src" ]] && wall_apply
+        else
+            rm -f "$small.part.mp4"; : >"$small.skip"
+        fi
+        rm -f "$small.lock"
+        ;;
+    wall-show)
+        # put the current wallpaper up again (shows off the transition setting)
+        wall_apply
+        ;;
+    dups)
+        # identical wallpapers (same content, any name): all but the first go to the trash. the first by
+        # path wins, so an Animated/ video beats a stray copy outside it. `saltator dups list` only shows them
+        declare -A seen=()
+        gone=0
+        while read -r sum path; do
+            if [[ -z ${seen[$sum]:-} ]]; then seen[$sum]=$path; continue; fi
+            echo "${path#"$WALLDIR"/}  (same as ${seen[$sum]#"$WALLDIR"/})"
+            if [[ ${2:-} != list ]]; then gio trash -- "$path" && gone=$((gone + 1)); fi
+        done < <(find "$WALLDIR" -type f ! -path '*/.*' -exec md5sum {} + | sort -k1,1 -k2,2)
+        if [[ ${2:-} != list ]]; then
+            ((gone)) && detach "$0" thumbs
+            note "wallpapers" "$( ((gone)) && echo "$gone duplicate(s) moved to the trash" || echo "no duplicates")"
+        fi
+        ;;
+    thumbs)
+        # cached 640x360 thumbnails for the picker, keyed <name>.<size>.jpg (same key in WallPicker.qml)
+        # so renamed/replaced wallpapers never show a stale thumb; only missing ones are made, orphans pruned
+        T=~/.cache/saltator/thumbs
+        mkdir -p "$T"
+        find "$WALLDIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -printf '%f\t%s\n' > "$T/.want"
+        # animated ones (Wallpapers/Animated) share the cache, thumbnail = frame at 1s
+        mkdir -p "$ANIMDIR"
+        find "$ANIMDIR" -maxdepth 1 -type f \( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' -o -iname '*.gif' \) -printf '%f\t%s\n' > "$T/.anim"
+        cat "$T/.anim" >> "$T/.want"
+        cut -f1,2 --output-delimiter=. "$T/.want" | sed 's/$/.jpg/' | sort > "$T/.keys"
+        find "$T" -maxdepth 1 -name '*.jpg' -printf '%f\n' | sort | comm -23 - "$T/.keys" | (cd "$T" && xargs -r -d '\n' rm -f --)
+        while IFS=$'\t' read -r f k; do [[ -f $T/$f.$k.jpg ]] || printf '%s\t%s\n' "$f" "$k"; done < "$T/.want" |
+            { grep -vxFf "$T/.anim" || true; } |
+            xargs -r -d '\n' -P "$(nproc)" -I{} sh -c 'f=${1%%	*}; magick "$2/$f[0]" -thumbnail 640x360^ -gravity center -extent 640x360 -quality 85 "$3/$f.${1#*	}.jpg"' _ {} "$WALLDIR" "$T"
+        while IFS=$'\t' read -r f k; do
+            [[ -f $T/$f.$k.jpg ]] && continue
+            ffmpeg -v error -y -ss 1 -i "$ANIMDIR/$f" -frames:v 1 -vf 'scale=640:360:force_original_aspect_ratio=increase,crop=640:360' -q:v 4 "$T/$f.$k.jpg" </dev/null ||
+                ffmpeg -v error -y -i "$ANIMDIR/$f" -frames:v 1 -vf 'scale=640:360:force_original_aspect_ratio=increase,crop=640:360' -q:v 4 "$T/$f.$k.jpg" </dev/null
+        done < "$T/.anim"
+        rm -f "$T/.want" "$T/.keys" "$T/.anim"
+        ;;
+    app)
+        # saltator app close|restart <tray item id>: find the tray item's owner process via the SNI watcher
+        action=${2:-} want=${3:-}
+        pid=""
+        for e in $(busctl --user get-property org.kde.StatusNotifierWatcher /StatusNotifierWatcher \
+            org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems | cut -d' ' -f3- | tr -d '"'); do
+            svc=${e%%/*} obj=/${e#*/}
+            id=$(busctl --user get-property "$svc" "$obj" org.kde.StatusNotifierItem Id 2>/dev/null | cut -d' ' -f2- | tr -d '"')
+            if [[ $id == "$want" ]]; then
+                pid=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+                    GetConnectionUnixProcessID s "$svc" | cut -d' ' -f2)
+                break
+            fi
+        done
+        [[ -n $pid ]] || { log "no tray item with id '$want'"; exit 1; }
+        name=$(basename "$(readlink "/proc/$pid/exe")")
+        name=${name%-bin}  # wrapped binaries (swiftify -> swiftify-bin) still match their .desktop
+        exe=$(readlink "/proc/$pid/exe")
+
+        kill -TERM "$pid" 2>/dev/null || true
+        for _ in $(seq 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+        kill -0 "$pid" 2>/dev/null && kill -KILL "$pid"
+
+        if [[ $action == restart ]]; then
+            # prefer the app's .desktop entry (keeps wrapper scripts and flags), else rerun the binary
+            desktop=$(find ~/.local/share/applications /usr/share/applications -maxdepth 1 -iname "$name.desktop" -printf '%f\n' 2>/dev/null | head -1)
+            # this runs under the bar, so drop its QT_QUICK_BACKEND=software before relaunching
+            if [[ -n $desktop ]]; then detach env -u QT_QUICK_BACKEND gtk-launch "${desktop%.desktop}"
+            else detach env -u QT_QUICK_BACKEND "$exe"; fi
+            log "restarted $name"
+        else
+            log "closed $name"
+        fi
+        ;;
+    cava)
+        conf=$SALTATOR/cava.conf
+        [[ ${2:-} == blocks ]] && conf=$SALTATOR/cava-blocks.conf
+        [[ ${2:-} == bands ]] && conf=$SALTATOR/cava-bands.conf
+        detach foot --app-id saltator-cava -o pad=6x6 cava -p "$conf"
+        ;;
+    bright)
+        if [[ ${2:-} == fresh ]]; then ddc_buses fresh; else bright "${2:-get}" "${3:-all}"; fi
+        ;;
+    lyrics) detach foot --app-id saltator-lyrics -o font=CozetteVector:size=13 sptlrx ;;
+    music) pgrep -x spotify_player >/dev/null && { log "spotify_player already running"; exit 0; }; detach foot --app-id saltator-music spotify_player ;;
+    launcher)
+        # quickshell launcher in the bar; rofi if the bar isn't running
+        quickshell ipc -p "$BARQML" call saltator launcher "${2:-}" >/dev/null 2>&1 || { pkill -x rofi || rofi -show drun -theme "$SALTATOR/rofi.rasi"; } ;;
+    lock)
+        lockqml=$SALTATOR/lock/shell.qml
+        if [[ ${2:-} == preview ]]; then SALTATOR_LOCK_PREVIEW=1 detach quickshell -p "$lockqml"; exit 0; fi
+        # flock = one lock screen at a time (held by the running locker)
+        flock -n "$STATE/lock.lock" true || exit 0
+        detach flock -n "$STATE/lock.lock" quickshell -p "$lockqml"
+        # never leave the session open: if the locker died right away, try once more
+        sleep 2
+        flock -n "$STATE/lock.lock" true && { log "lock screen died, retrying"; detach flock -n "$STATE/lock.lock" quickshell -p "$lockqml"; }
+        exit 0 ;;
+    shot)
+        mkdir -p ~/Pictures/Screenshots
+        f=~/Pictures/Screenshots/$(date +%Y-%m-%d_%H-%M-%S).png
+        case ${2:-area} in
+            full) grim "$f" ;;
+            *) g=$(slurp -d) || exit 0; grim -g "$g" "$f" ;;
+        esac
+        wl-copy --type image/png <"$f"
+        # the bar's popup (edit / text / qr / folder) or straight into its editor; notification if the bar is down
+        if [[ ${2:-} == edit ]]; then
+            quickshell ipc -p "$BARQML" call saltator shotEdit "$f" >/dev/null 2>&1 \
+                || exec satty -f "$f" -o "$f" --copy-command wl-copy --early-exit --disable-notifications
+        else
+            quickshell ipc -p "$BARQML" call saltator shot "$f" >/dev/null 2>&1 \
+                || note -i "$f" "screenshot copied" "${f##*/}"
+        fi
+        ;;
+    scan)
+        # helpers for the shot popup / editor: text (ocr.py: every tesseract language, a few prepared copies), qr, pix
+        case ${2:-} in
+            text) python3 -I "$SALTATOR/ocr.py" "$3" ;;
+            qr) qrscan "$3" || true ;;
+            pix) sz=$(magick identify -format '%wx%h' "$3") && magick "$3" -sample 5% -sample "$sz!" "$4" ;;
+            *) echo "saltator scan text|qr|pix FILE [OUT]" >&2; exit 1 ;;
+        esac
+        ;;
+    qr)
+        g=$(slurp -d) || exit 0
+        tmp=$(mktemp --suffix .png); grim -g "$g" "$tmp"
+        txt=$(qrscan "$tmp" || true); rm -f "$tmp"
+        [[ -z $txt ]] && { note "qr" "no QR code found"; exit 0; }
+        printf '%s' "$txt" | wl-copy
+        note "QR copied" "${txt:0:300}"
+        ;;
+    rec)
+        # saltator rec gif FILE: a GIF of a recording (15 fps, 720 wide) next to it, copied as a file
+        if [[ ${2:-} == gif ]]; then
+            g=${3%.*}.gif
+            ffmpeg -v error -y -i "$3" -vf "fps=15,scale='min(720,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "$g" </dev/null
+            printf 'file://%s\n' "$g" | wl-copy --type text/uri-list
+            echo "$g"
+            exit 0
+        fi
+        if pgrep -x wf-recorder >/dev/null; then
+            pkill -INT -x wf-recorder
+            ipc state rec 0
+            f=$(cat "$STATE/rec.file" 2>/dev/null || true)
+            # let it finish the file, then: copied as a file (pastes as an attachment), the shot popup with a
+            # first-frame preview (play / gif / folder / delete); a notification if the bar is down
+            for _ in $(seq 50); do pgrep -x wf-recorder >/dev/null || break; sleep 0.1; done
+            [[ -f $f ]] || exit 0
+            mkdir -p ~/.cache/saltator/rec
+            ffmpeg -v error -y -ss 0.3 -i "$f" -frames:v 1 -vf "scale='min(640,iw)':-2" ~/.cache/saltator/rec/"${f##*/}".jpg </dev/null \
+                || ffmpeg -v error -y -i "$f" -frames:v 1 -vf "scale='min(640,iw)':-2" ~/.cache/saltator/rec/"${f##*/}".jpg </dev/null || true
+            printf 'file://%s\n' "$f" | wl-copy --type text/uri-list
+            quickshell ipc -p "$BARQML" call saltator shot "$f" >/dev/null 2>&1 \
+                || note "recording saved" "${f##*/}"
+            exit 0
+        fi
+        mkdir -p ~/Videos/Recordings
+        if [[ ${2:-area} == full ]]; then g=$(slurp -o -d) || exit 0; else g=$(slurp -d) || exit 0; fi
+        f=~/Videos/Recordings/$(date +%Y-%m-%d_%H-%M-%S).mp4
+        echo "$f" >"$STATE/rec.file"
+        detach wf-recorder -g "$g" --audio="$(pactl get-default-sink).monitor" -f "$f"
+        ipc state rec 1
+        ;;
+    capture)
+        quickshell ipc -p "$BARQML" call saltator capture >/dev/null 2>&1 || exec "$0" shot
+        ;;
+    pick)
+        # color under a clicked point: slurp -p picks it, grim grabs that pixel, magick prints its hex
+        pt=$(slurp -p -b 00000000) || exit 0
+        c=$(grim -g "$pt" -t ppm - | magick - -format '#%[hex:p{0,0}]' info: 2>/dev/null) || exit 0
+        printf '%s' "$c" | wl-copy
+        [[ -n $c ]] && note -h "string:x-saltator-color:$c" "color copied" "$c"
+        ;;
+    ocr)
+        g=$(slurp -d) || exit 0
+        tmp=$(mktemp --suffix .png); grim -g "$g" "$tmp"
+        txt=$(python3 -I "$SALTATOR/ocr.py" "$tmp"); rm -f "$tmp"
+        [[ -z $txt ]] && { note "ocr" "no text found"; exit 0; }
+        printf '%s' "$txt" | wl-copy
+        note "text copied" "${txt:0:300}"
+        ;;
+    *) awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); print; next } NR > 2 { exit }' "$0"; exit 1 ;;
+esac

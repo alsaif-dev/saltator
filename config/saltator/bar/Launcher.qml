@@ -1,0 +1,362 @@
+// app launcher (Mod+R / `saltator launcher [mode]` / Apps bar widget): blocky box in the middle of the focused output
+// query prefixes: "=" calculator, ">" shell command (Shift+Enter in foot), "/" clipboard history (cliphist);
+// plain math without "=" also shows a result row. apps rank by match quality + how often you open them
+// (~/.local/state/saltator/launcher.json)
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import Quickshell.Widgets
+
+PanelWindow {
+    id: win
+
+    required property var modelData
+    screen: modelData
+    visible: Theme.open === "launcher" && Theme.output === modelData.name
+
+    anchors.top: true
+    margins.top: Math.round(modelData.height * 0.22)
+    implicitWidth: 600
+    implicitHeight: frame.implicitHeight
+    color: "transparent"
+    exclusiveZone: 0
+    WlrLayershell.namespace: "saltator-launcher"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+    readonly property int maxRows: 8
+    property int sel: 0
+    property var clips: []         // cliphist lines "id\ttext"
+
+    // created by a LazyLoader in shell.qml when opened, so set up once here
+    Component.onCompleted: {
+        field.text = Theme.launcherMode ? Theme.launcherMode + " " : "";
+        if (Theme.launcherMode === "/") clipProc.running = true;
+        sel = 0;
+        field.focusIn();
+    }
+
+    Process {
+        id: clipProc
+        command: ["cliphist", "list"]
+        stdout: StdioCollector {
+            onStreamFinished: win.clips = text.split("\n").filter(l => l.includes("\t")).slice(0, 200)
+        }
+    }
+
+    // ---- query -> rows [{kind, title, sub, icon, run}]
+    readonly property string query: field.text
+    readonly property string mode: query.startsWith("=") ? "calc" : query.startsWith(">") ? "cmd" : query.startsWith("/") ? "clip" : "apps"
+    readonly property string term: (mode === "apps" ? query : query.slice(1)).trim()
+
+    onModeChanged: if (mode === "clip" && visible) clipProc.running = true
+
+    // safe-ish math: digits, operators, parens, a few names from Math
+    function calc(expr) {
+        const e = expr.replace(/\^/g, "**").replace(/,/g, ".").replace(/×/g, "*").replace(/÷/g, "/");
+        if (!e || !/^[\d\s.+\-*/%()a-z]*$/i.test(e)) return null;
+        const names = e.match(/[a-z]+/gi) || [];
+        const ok = ["pi", "e", "sqrt", "sin", "cos", "tan", "log", "ln", "abs", "round", "floor", "ceil", "pow", "min", "max", "exp"];
+        if (names.some(n => !ok.includes(n.toLowerCase()))) return null;
+        try {
+            const f = new Function("pi", "e", "sqrt", "sin", "cos", "tan", "log", "ln", "abs", "round", "floor", "ceil", "pow", "min", "max", "exp",
+                "return (" + e.toLowerCase() + ");");
+            const v = f(Math.PI, Math.E, Math.sqrt, Math.sin, Math.cos, Math.tan, Math.log10, Math.log, Math.abs,
+                Math.round, Math.floor, Math.ceil, Math.pow, Math.min, Math.max, Math.exp);
+            if (typeof v !== "number" || !isFinite(v)) return null;
+            return String(Math.round(v * 1e10) / 1e10);
+        } catch (err) {
+            return null;
+        }
+    }
+
+    // 0 = no match; prefix > word start > substring > letters in order
+    function score(text, q) {
+        if (!text) return 0;
+        const t = text.toLowerCase();
+        if (t === q) return 120;
+        if (t.startsWith(q)) return 100;
+        if (t.split(/[\s\-_.]+/).some(w => w.startsWith(q))) return 80;
+        if (t.includes(q)) return 60;
+        let i = 0;
+        for (const ch of t) if (ch === q[i]) i++;
+        return i === q.length ? 20 : 0;
+    }
+
+    // some apps ship two .desktop files for the same thing: keep one per name + command
+    readonly property var apps: {
+        const seen = {};
+        return DesktopEntries.applications.values.filter(a => {
+            if (a.noDisplay) return false;
+            const k = a.name + "\n" + a.execString;
+            if (seen[k]) return false;
+            return seen[k] = true;
+        });
+    }
+
+    // category tabs: "all" + settings.launcher_categories; only narrow the list while the query is empty
+    readonly property var cats: ["all"].concat(Theme.categories.map(c => c.name))
+    readonly property string cat: cats.includes(Theme.launcherCat) ? Theme.launcherCat : "all"
+    function switchCat(d) {
+        Theme.launcherCat = cats[(cats.indexOf(cat) + d + cats.length) % cats.length];
+    }
+
+    // the bar runs with QT_QUICK_BACKEND=software (saltator bar_start); keep that out of launched apps,
+    // Qt Quick apps like Swiftify lose their shader-drawn icons/artwork under it
+    function clean(cmd) { return ["env", "-u", "QT_QUICK_BACKEND"].concat(cmd); }
+
+    function launch(entry) {
+        Theme.bumpLaunch(entry.id);
+        if (entry.runInTerminal) Quickshell.execDetached(clean(["foot"].concat(entry.command)));
+        else Quickshell.execDetached({ command: clean(entry.command), workingDirectory: entry.workingDirectory });
+    }
+
+    readonly property var rows: {
+        const q = term.toLowerCase();
+        const out = [];
+        if (mode === "calc" || (mode === "apps" && /[\d)]\s*[-+*/^%]\s*[\d(.]/.test(q))) {
+            const v = calc(term);
+            if (v !== null) out.push({ kind: "calc", title: "= " + v, sub: term + "  ·  Enter copies", icon: "", run: () => Quickshell.execDetached(["wl-copy", v]) });
+            else if (mode === "calc") out.push({ kind: "calc", title: term ? "can't work that out" : "type some math", sub: "+ - * / ^ % ( )  sqrt sin cos log ln pi", icon: "", run: null });
+        }
+        if (mode === "cmd") {
+            out.push({
+                kind: "cmd", title: term ? "run  " + term : "type a command", sub: "Enter runs it in the background  ·  Shift+Enter in foot", icon: "",
+                run: term ? (shift => Quickshell.execDetached(clean(shift ? ["foot", "--hold", "sh", "-c", term] : ["sh", "-c", term]))) : null,
+            });
+        }
+        if (mode === "clip") {
+            for (const line of clips) {
+                const text = line.slice(line.indexOf("\t") + 1);
+                if (q && !text.toLowerCase().includes(q)) continue;
+                out.push({
+                    kind: "clip", title: text.replace(/\s+/g, " ").slice(0, 120), sub: "", icon: "",
+                    run: () => Quickshell.execDetached(["sh", "-c", 'printf "%s" "$1" | cliphist decode | wl-copy', "sh", line]),
+                });
+                if (out.length >= 50) break;
+            }
+            if (!out.length) out.push({ kind: "clip", title: clips.length ? "nothing matches" : "clipboard history is empty", sub: "", icon: "", run: null });
+        }
+        if (mode === "apps") {
+            const scored = [];
+            const inCat = !q && cat !== "all" ? (Theme.categories.find(c => c.name === cat)?.apps || []) : null;
+            for (const a of apps) {
+                if (inCat && !inCat.includes(a.id)) continue;
+                const used = Theme.launchCounts[a.id] || 0;
+                let s = 0;
+                if (!q) {
+                    s = 1;
+                } else {
+                    s = Math.max(score(a.name, q), score(a.genericName, q) * 0.7, score(a.id, q) * 0.6,
+                        (a.keywords || []).reduce((m, k) => Math.max(m, score(k, q) * 0.6), 0),
+                        score((a.execString || "").split(" ")[0].split("/").pop(), q) * 0.6);
+                }
+                if (s > 0) scored.push({ a: a, s: s + Math.log(used + 1) * 12 });
+            }
+            scored.sort((x, y) => y.s - x.s || x.a.name.localeCompare(y.a.name));
+            // most used first (ties by name); the whole list while browsing, the best 40 while searching
+            for (const it of (q ? scored.slice(0, 40) : scored)) {
+                const a = it.a;
+                out.push({ kind: "app", title: a.name, sub: a.genericName || a.comment || "", icon: a.icon, run: () => win.launch(a) });
+            }
+            if (!out.length && inCat) out.push({ kind: "app", title: "nothing in " + cat + " yet", sub: "add apps in settings > launcher", icon: "", run: () => { Theme.settingsPage = "launcher"; Theme.settingsOpen = true; } });
+            if (!out.length && q) out.push({ kind: "cmd", title: "run  " + term, sub: "no app matches  ·  Enter runs it as a command", icon: "", run: shift => Quickshell.execDetached(shift ? ["foot", "--hold", "sh", "-c", term] : ["sh", "-c", term]) });
+        }
+        return out;
+    }
+    onRowsChanged: sel = 0
+
+    function activate(i, shift) {
+        const r = rows[i];
+        if (!r || !r.run) return;
+        r.run(shift);
+        Theme.open = "";
+    }
+    function move(d) {
+        if (!rows.length) return;
+        sel = (sel + d + rows.length) % rows.length;
+        list.positionViewAtIndex(sel, ListView.Contain);
+    }
+
+    Rectangle {
+        id: frame
+        anchors.fill: parent
+        implicitHeight: body.implicitHeight + 32
+        color: Theme.c.outer
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 2
+            color: Theme.c.bg
+            border.width: 2
+            border.color: Theme.c.fg
+
+            Column {
+                id: body
+                x: 14; y: 14
+                width: parent.width - 28
+                spacing: 10
+
+                Item {
+                    width: parent.width; height: 18
+                    GradText {
+                        raw: ({ apps: "APPS", calc: "CALCULATOR", cmd: "RUN", clip: "CLIPBOARD" })[win.mode]
+                        font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 2
+                        color: Theme.c.mid
+                    }
+                    GradText {
+                        anchors.right: parent.right
+                        raw: "=  calc    >  run    /  clipboard"
+                        font.family: Theme.font; font.pixelSize: 13
+                        color: Theme.c.dim
+                    }
+                }
+
+                Field {
+                    id: field
+                    width: parent.width
+                    implicitHeight: 32
+                    placeholder: "search apps..."
+                    onEscaped: Theme.open = ""
+                    // arrows / tab / ctrl+j k move, enter runs
+                    onKeyPressed: e => {
+                        const shift = !!(e.modifiers & Qt.ShiftModifier);
+                        const ctrl = !!(e.modifiers & Qt.ControlModifier);
+                        if (e.key === Qt.Key_Down || (e.key === Qt.Key_Tab && !shift) || (ctrl && (e.key === Qt.Key_J || e.key === Qt.Key_N))) {
+                            win.move(1); e.accepted = true;
+                        } else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab || (ctrl && (e.key === Qt.Key_K || e.key === Qt.Key_P))) {
+                            win.move(-1); e.accepted = true;
+                        } else if ((e.key === Qt.Key_Left || e.key === Qt.Key_Right) && !field.text && win.cats.length > 1) {
+                            win.switchCat(e.key === Qt.Key_Left ? -1 : 1); e.accepted = true;
+                        } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
+                            win.activate(win.sel, shift); e.accepted = true;
+                        }
+                    }
+                }
+
+                // category tabs (settings > launcher); dimmed while searching, since search covers every app
+                Flow {
+                    visible: win.mode === "apps" && win.cats.length > 1
+                    width: parent.width
+                    spacing: 4
+                    Repeater {
+                        model: win.cats
+                        Block {
+                            required property string modelData
+                            text: modelData
+                            on: modelData === win.cat && !win.term
+                            dimmed: !!win.term
+                            onClicked: { Theme.launcherCat = modelData; field.clear(); field.focusIn(); }
+                        }
+                    }
+                }
+
+                ListView {
+                    id: list
+                    width: parent.width
+                    height: Math.min(win.rows.length, win.maxRows) * 40
+                    visible: win.rows.length > 0
+                    clip: true
+                    interactive: win.rows.length > win.maxRows
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: win.rows
+                    currentIndex: win.sel
+
+                    delegate: Rectangle {
+                        id: row
+                        required property var modelData
+                        required property int index
+                        readonly property bool current: index === win.sel
+                        readonly property string iconStyle: Theme.settings.launcher_icons || "letters"
+                        readonly property bool showIcon: modelData.kind === "app" && ["tinted", "color"].includes(iconStyle)
+                        // "Advanced Network Configuration" -> AN, "Alacritty" -> AL
+                        readonly property string initials: {
+                            const w = (modelData.title || "").split(/[\s\-_.]+/).filter(x => /^[A-Za-z0-9\u00C0-\uFFFF]/.test(x));
+                            return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || "?").slice(0, 2)).toUpperCase();
+                        }
+                        width: list.width
+                        height: 40
+                        color: current ? Theme.c.fg : rowArea.containsMouse ? Theme.c.bg_alt : "transparent"
+
+                        IconImage {
+                            visible: row.showIcon && row.iconStyle === "color"
+                            x: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitSize: 24
+                            source: visible ? Quickshell.iconPath(row.modelData.icon, "application-x-executable") : ""
+                        }
+                        TintIcon {
+                            visible: row.showIcon && row.iconStyle === "tinted"
+                            x: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 24
+                            source: visible ? (row.modelData.icon || "application-x-executable") : ""
+                            color: row.current ? Theme.c.bg : Theme.c.fg
+                            shade: row.current ? Theme.c.bg_alt : Theme.c.dim
+                        }
+                        // letters style: initials in a bordered square, same blocks as the rest of the bar
+                        Rectangle {
+                            visible: row.modelData.kind === "app" && row.iconStyle === "letters"
+                            x: 10
+                            width: 26; height: 26
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "transparent"
+                            border.width: 1
+                            border.color: row.current ? Theme.c.bg : Theme.c.mid
+                            GradText {
+                                anchors.centerIn: parent
+                                raw: row.initials
+                                font.family: Theme.font; font.pixelSize: 13; font.bold: true
+                                color: row.current ? Theme.c.bg : Theme.c.fg
+                            }
+                        }
+                        GradText {
+                            visible: !row.showIcon && !(row.modelData.kind === "app" && row.iconStyle === "letters")
+                            x: 10
+                            width: 24
+                            anchors.verticalCenter: parent.verticalCenter
+                            horizontalAlignment: Text.AlignHCenter
+                            raw: ({ app: "·", calc: "=", cmd: ">", clip: "/" })[row.modelData.kind]
+                            font.family: Theme.font; font.pixelSize: 13; font.bold: true
+                            color: row.current ? Theme.c.bg : Theme.c.mid
+                        }
+                        Column {
+                            x: 46
+                            width: parent.width - 56
+                            anchors.verticalCenter: parent.verticalCenter
+                            GradText {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                raw: row.modelData.title
+                                font.family: Theme.font; font.pixelSize: 13
+                                color: row.current ? Theme.c.bg : Theme.c.bright
+                            }
+                            GradText {
+                                visible: !!row.modelData.sub
+                                width: parent.width
+                                elide: Text.ElideRight
+                                raw: row.modelData.sub
+                                font.family: Theme.font; font.pixelSize: 13
+                                color: row.current ? Theme.c.bg_alt : Theme.c.dim
+                            }
+                        }
+                        MouseArea {
+                            id: rowArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: m => win.activate(row.index, !!(m.modifiers & Qt.ShiftModifier))
+                        }
+                    }
+                }
+
+                GradText {
+                    visible: win.rows.length === 0
+                    raw: "no apps match"
+                    font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
+                }
+            }
+        }
+    }
+}

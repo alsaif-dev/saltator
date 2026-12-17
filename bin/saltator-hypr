@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""saltator <-> Hyprland glue (Hyprland 0.57, Lua config).
+
+  saltator-hypr workspaces   stream umbriel-style workspace snapshots, one JSON line per change:
+                        {"data": [{"output", "index", "id", "active", "focused", "occupied"}]}
+  saltator-hypr submap       stream {"data": "<submap>"} ("" = default) on every submap change
+
+Workspaces are per monitor, like Umbriel: monitor 0 owns ids 1..10, monitor 1 owns 11..20, ...
+and "index" is 1..10 on that monitor (see ~/.config/hypr/config/keybinds.lua).
+"""
+import json
+import os
+import socket
+import sys
+
+
+def sock_dir():
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "hypr", sig)
+
+
+# monitor N owns workspaces N*10+1 .. N*10+10 (same as ~/.config/hypr/config/keybinds.lua)
+
+
+def query(cmd):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(os.path.join(sock_dir(), ".socket.sock"))
+    s.sendall(f"j/{cmd}".encode())
+    buf = b""
+    while chunk := s.recv(65536):
+        buf += chunk
+    s.close()
+    return json.loads(buf or b"[]")
+
+
+def snapshot():
+    mons = query("monitors")
+    wss = query("workspaces")
+    base = {m["name"]: m["id"] * 10 for m in mons}
+    shown = {m["activeWorkspace"]["id"] for m in mons}
+    focused = next((m["activeWorkspace"]["id"] for m in mons if m.get("focused")), None)
+    out = []
+    for w in wss:
+        if w["id"] <= 0 or w["monitor"] not in base:  # special workspaces
+            continue
+        idx = w["id"] - base[w["monitor"]]
+        if not 1 <= idx <= 10:
+            idx = (w["id"] - 1) % 10 + 1
+        out.append({
+            "output": w["monitor"], "index": idx, "id": w["id"],
+            "active": w["id"] in shown, "focused": w["id"] == focused,
+            "occupied": w["windows"] > 0,
+        })
+    return {"data": out}
+
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+
+WS_EVENTS = {"workspace", "workspacev2", "focusedmon", "focusedmonv2", "createworkspace",
+             "createworkspacev2", "destroyworkspace", "destroyworkspacev2", "moveworkspace",
+             "moveworkspacev2", "openwindow", "closewindow", "movewindow", "movewindowv2",
+             "monitoradded", "monitoraddedv2", "monitorremoved", "monitorremovedv2"}
+
+
+def stream(kind):
+    if kind == "workspaces":
+        emit(snapshot())
+    else:
+        emit({"data": ""})
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(os.path.join(sock_dir(), ".socket2.sock"))
+    f = s.makefile("r", encoding="utf-8", errors="replace")
+    last = None
+    for line in f:
+        ev, _, arg = line.rstrip("\n").partition(">>")
+        if kind == "workspaces" and ev in WS_EVENTS:
+            snap = snapshot()
+            if snap != last:
+                emit(snap)
+                last = snap
+        elif kind == "submap" and ev == "submap":
+            emit({"data": arg})
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] not in ("workspaces", "submap", "snapshot"):
+        print(__doc__)
+        sys.exit(1)
+    if sys.argv[1] == "snapshot":
+        emit(snapshot())
+    else:
+        try:
+            stream(sys.argv[1])
+        except (BrokenPipeError, KeyboardInterrupt):
+            pass

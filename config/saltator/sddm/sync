@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# saltator sddm — push the current saltator wallpaper + palette to the login screen
+#   sync [dir]   write bg.png + theme.conf into dir (default: the installed theme, if writable)
+#   install      (sudo) copy the theme to /usr/share/sddm/themes/saltator, hand it to you, select it in /etc/sddm.conf
+#   uninstall    (sudo) remove it and put the previous login screen back
+#   test         preview the greeter in a window
+set -euo pipefail
+SRC=~/.config/saltator/sddm/saltator
+DST=/usr/share/sddm/themes/saltator
+STATE=~/.local/state/saltator
+
+sync() {
+    local dir=${1:-$DST}
+    [[ -w $dir ]] || { echo "saltator sddm: $dir not writable (run: saltator sddm install)" >&2; return 1; }
+    cp -f "$SRC/Main.qml" "$SRC/metadata.desktop" "$dir/" 2>/dev/null || true
+    # screen-sized copy, pre-blurred + darkened like the lock (LockView's MultiEffect) so the greeter
+    # needs no shader effects: decode small, blur, scale back up
+    local strength small sigma
+    strength=$(python3 -I -c 'import json,sys
+try: st = json.load(open(sys.argv[1]))
+except Exception: st = {}
+print(0 if st.get("lock_blur") is False else st.get("lock_blur_strength", 65))' ~/.config/saltator/settings.json)
+    read -r small sigma < <(python3 -I -c 'import sys
+s = int(sys.argv[1]) / 100
+small = round(2560 * 0.12 ** s)
+print(small, round(min(1, 2.5 * s) * 64 * 1.5 / 2 * small / 1920, 2))' "$strength")
+    if command -v magick >/dev/null; then
+        if (( strength > 0 )); then
+            magick "$STATE/wall.png" -resize "${small}x" -blur "0x$sigma" -resize '2560x1440^' -gravity center -extent 2560x1440 \
+                -modulate 100,80 -evaluate subtract 35% -strip "$dir/bg.png.tmp"
+        else
+            magick "$STATE/wall.png" -resize '2560x1440^' -modulate 100,80 -evaluate subtract 35% -strip "$dir/bg.png.tmp"
+        fi
+    else
+        cp "$STATE/wall.png" "$dir/bg.png.tmp"
+    fi
+    mv -f "$dir/bg.png.tmp" "$dir/bg.png"
+    python3 -I - ~/.config/saltator/colors.json "$dir/theme.conf" ~/.config/saltator/settings.json <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))
+try:
+    st = json.load(open(sys.argv[3]))
+except Exception:
+    st = {}
+with open(sys.argv[2], "w") as f:
+    f.write("[General]\nfont=Noto Sans Mono\n")
+    f.write(f"clock_seconds={'true' if st.get('clock_seconds') else 'false'}\n")
+    for k in ("bg", "bg_alt", "outer", "mid", "dim", "fg", "bright", "text"):
+        if k in c:
+            f.write(f"{k}=\"{c[k]}\"\n")
+PY
+    chmod 644 "$dir"/*
+}
+
+case ${1:-sync} in
+    sync) sync "${2:-}" ;;
+    install)
+        sudo install -d -o "$USER" -g "$USER" -m 755 "$DST"
+        sync "$DST"
+        # /etc/sddm.conf wins over sddm.conf.d: change its Current= line if it has one, else add a drop-in
+        if sudo grep -q '^Current=' /etc/sddm.conf 2>/dev/null; then
+            sudo cp -n /etc/sddm.conf /etc/sddm.conf.pre-saltator
+            sudo sed -i 's/^Current=.*/Current=saltator/' /etc/sddm.conf
+        else
+            sudo install -d /etc/sddm.conf.d
+            printf '[Theme]\nCurrent=saltator\n' | sudo tee /etc/sddm.conf.d/99-saltator.conf >/dev/null
+        fi
+        echo "saltator sddm: installed, login screen theme = saltator"
+        ;;
+    uninstall)
+        [[ -f /etc/sddm.conf.pre-saltator ]] && sudo mv -f /etc/sddm.conf.pre-saltator /etc/sddm.conf
+        sudo rm -f /etc/sddm.conf.d/99-saltator.conf
+        sudo rm -rf "$DST"
+        echo "saltator sddm: removed, previous login screen restored"
+        ;;
+    test)
+        tmp=$(mktemp -d); cp "$SRC"/* "$tmp/"; sync "$tmp"
+        sddm-greeter-qt6 --test-mode --theme "$tmp"
+        ;;
+    *) sed -n '2,6p' "$0"; exit 1 ;;
+esac
