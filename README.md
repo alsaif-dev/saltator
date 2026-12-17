@@ -62,17 +62,18 @@ cd saltator
 
 </div>
 
-The installer shows what it will do before it does anything:
+The installer walks through seven steps on the left (`↑↓`), you change each one with `←→`,
+and the last one, **go**, shows the whole plan before anything runs:
 
-| row | |
+| step | |
 |---|---|
-| Package overview | every package it needs and whether you have it (`Enter` to look) |
-| Compositor | Umbriel, Hyprland or both |
-| Compositor config | use saltator's config (yours is backed up) or keep yours |
-| SDDM login screen | install the login theme |
-| Wallpaper pack | generate 6 original grayscale wallpapers into `~/Pictures/Wallpapers/saltator` |
-| Cozette font | download it from its GitHub release |
-| Extras | visualizer, recording, OCR, QR, night light, brightness, lyrics, music player |
+| packages | what saltator needs for your choices, what's missing, what comes from the AUR |
+| compositor | Umbriel, Hyprland or both |
+| config | saltator's compositor config (yours is saved first) or keep yours |
+| login | the SDDM theme |
+| wallpapers | six original grayscale pictures in `~/Pictures/Wallpapers/saltator` |
+| font | Cozette, from its GitHub release |
+| extras | visualizer, recording, OCR, QR, night light, brightness, lyrics, music player |
 
 AUR packages (Umbriel, a few extras) need `yay` or `paru`. Before it changes anything, the
 installer makes a backup in `~/.local/share/saltator/backups/`. **Uninstall** puts your old

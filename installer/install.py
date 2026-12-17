@@ -29,14 +29,16 @@ WALLS = f"{HOME}/Pictures/Wallpapers/saltator"
 FONTS = f"{HOME}/.local/share/fonts/cozette"
 
 # ---------------------------------------------------------------- look
-A = (143, 211, 199)    # mint
-B = (242, 179, 143)    # peach
-TEXT = (222, 222, 228)
-DIM = (112, 114, 126)
-FAINT = (62, 64, 74)
-SEL = (34, 42, 50)
-RED = (232, 124, 134)
-GREEN = (152, 214, 150)
+# two tones, like the shell itself: one warm ink on a dark ground, selection = inverted block
+BG = (27, 20, 16)
+ALT = (44, 32, 25)
+FG = (238, 198, 166)
+BRIGHT = (255, 240, 228)
+DIM = (128, 102, 86)
+FAINT = (74, 58, 48)
+WARN = (232, 128, 104)
+# names the action output uses
+A, B, TEXT, GREEN, RED = FG, BRIGHT, FG, BRIGHT, WARN
 
 
 def fg(c):
@@ -60,11 +62,6 @@ def mix(a, b, t):
     return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
-def grad(s, a=A, b=B, bold=False):
-    n = max(1, len(s) - 1)
-    return "".join(fg(mix(a, b, i / n)) + (BOLD if bold else "") + ch for i, ch in enumerate(s)) + R
-
-
 def pad(s, w):
     return s + " " * max(0, w - vlen(s))
 
@@ -74,114 +71,44 @@ def clip(s, w):
     return s if len(s) <= w else s[: max(0, w - 1)] + "…"
 
 
-# ---------------------------------------------------------------- pixel art: bird + title
-BIRD = [
-    "........................",
-    "........####............",
-    "......#######...........",
-    "....bb#o######..........",
-    "...bbb#########.........",
-    ".....###########........",
-    "......############......",
-    ".......#############....",
-    "........##############..",
-    ".........######...######",
-    "..........####.......###",
-    "...........|.|..........",
-    "...........|.|..........",
-    "..======================",
-    "........................",
-    "........................",
+# ---------------------------------------------------------------- the bird mark
+# 12x8 pixels -> 12 columns x 4 rows of half blocks; # = ink, b = beak, = = branch
+MARK = [
+    "....###.....",
+    "..b#o###....",
+    "....######..",
+    ".....#######",
+    "......###..#",
+    "......|.|...",
+    "============",
+    "............",
 ]
 
-FONT = {
-    "S": [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
-    "A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-    "L": ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
-    "T": ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
-    "O": [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-    "R": ["####.", "#...#", "#...#", "####.", "#..#.", "#...#", "#...#"],
-}
 
-
-def canvas(w, h):
-    return [[None] * w for _ in range(h)]
-
-
-def draw_bird(cv, ox, oy):
-    h = len(BIRD)
-    for y, row in enumerate(BIRD):
-        for x, ch in enumerate(row):
-            c = {"#": mix(A, B, y / (h - 4)), "b": B, "o": (20, 20, 24), "|": DIM, "=": FAINT}.get(ch)
-            if c:
-                cv[oy + y][ox + x] = c
-
-
-def draw_title(cv, ox, oy, word="SALTATOR", gap=1):
-    w = len(word) * 5 + (len(word) - 1) * gap
-    # shadow first, one pixel down-right, then the letters over it
-    for shadow in (True, False):
-        x0 = ox + (1 if shadow else 0)
-        for ch in word:
-            for y, row in enumerate(FONT[ch]):
-                for x, p in enumerate(row):
-                    if p == "#":
-                        cx, cy = x0 + x, oy + y + (1 if shadow else 0)
-                        cv[cy][cx] = FAINT if shadow else mix(A, B, (cx - ox) / max(1, w - 1))
-            x0 += 5 + gap
-    return w
-
-
-def scale(cv, k):
-    return [[c for c in row for _ in range(k)] for row in cv for _ in range(k)]
-
-
-def halfblocks(cv):
-    """two pixel rows per text row: square pixels with ▀ ▄ █"""
+def mark_lines():
     out = []
-    for y in range(0, len(cv), 2):
-        top, bot = cv[y], cv[y + 1] if y + 1 < len(cv) else [None] * len(cv[y])
+    for y in range(0, len(MARK), 2):
         line = ""
-        for t, b in zip(top, bot):
-            if t is None and b is None:
+        for t, b in zip(MARK[y], MARK[y + 1]):
+            col = {"#": FG, "b": BRIGHT, "o": BG, "|": DIM, "=": DIM}
+            ct, cb = col.get(t), col.get(b)
+            if ct is None and cb is None:
                 line += " "
-            elif b is None:
-                line += fg(t) + "▀" + R
-            elif t is None:
-                line += fg(b) + "▄" + R
-            elif t == b:
-                line += fg(t) + "█" + R
+            elif cb is None:
+                line += fg(ct) + "▀" + R
+            elif ct is None:
+                line += fg(cb) + "▄" + R
+            elif ct == cb:
+                line += fg(ct) + "█" + R
             else:
-                line += fg(t) + bg(b) + "▀" + R
+                line += fg(ct) + bg(cb) + "▀" + R
         out.append(line)
     return out
 
 
-def header(cols, rows, right_lines):
-    """bird on the left; title + the given lines on the right, vertically centered on the bird.
-    big terminals get the 2x title and bird, narrow ones drop the bird"""
-    big = cols >= 140
-    title_w = 8 * 5 + 7 * 1
-    tcv = canvas(title_w + 1, 8)
-    draw_title(tcv, 0, 0)
-    title = halfblocks(scale(tcv, 2)) if big else halfblocks(tcv)
-    right = title + [""] + right_lines
-    if cols < 80:
-        return right
-    bird = halfblocks(scale(BIRD_CV, 2) if big and rows >= 52 else BIRD_CV)
-    bw = vlen(bird[0])
-    h = max(len(bird), len(right))
-    bt, rt = (h - len(bird)) // 2, (h - len(right)) // 2
-    out = []
-    for i in range(h):
-        bl = bird[i - bt] if 0 <= i - bt < len(bird) else " " * bw
-        rl = right[i - rt] if 0 <= i - rt < len(right) else ""
-        out.append(bl + "    " + rl)
-    return out
+def spaced(s):
+    return " ".join(s)
 
-
-BIRD_CV = canvas(len(BIRD[0]), len(BIRD))
-draw_bird(BIRD_CV, 0, 0)
 
 # ---------------------------------------------------------------- packages
 # (package, group, why). group: core | umbriel | hyprland | extras | sddm
@@ -305,8 +232,8 @@ def installed_version():
 
 # ---------------------------------------------------------------- state
 class Opt:
-    def __init__(self, key, label, choices, value=0, enter="Toggle"):
-        self.key, self.label, self.choices, self.value, self.enter = key, label, choices, value, enter
+    def __init__(self, key, label, choices, value=0, desc=()):
+        self.key, self.label, self.choices, self.value, self.desc = key, label, choices, value, desc
 
 
 class App:
@@ -320,18 +247,30 @@ class App:
         comp = 2 if has_umb and has_hypr else 1 if has_hypr else 0
         sddm_on = os.path.exists("/usr/lib/systemd/system/sddm.service") or shutil.which("sddm") is not None
         self.opts = [
-            Opt("packages", "Package overview", [], enter="Inspect"),
-            Opt("compositor", "Compositor", ["Umbriel", "Hyprland", "Both"], comp, enter="Switch"),
-            Opt("config", "Compositor config", ["Use saltator's", "Keep mine"], 0),
-            Opt("sddm", "SDDM login screen", ["Install", "Skip"], 0 if sddm_on else 1),
-            Opt("walls", "Wallpaper pack", ["Generate 6", "Skip"], 0),
-            Opt("font", "Cozette font", ["Install", "Skip"], 0),
-            Opt("extras", "Extras", ["Include", "Skip"], 0),
+            Opt("packages", "packages", [], desc=(
+                "Everything saltator runs on, for the choices on the left.",
+                "Missing ones are installed with pacman; AUR ones with yay or paru.")),
+            Opt("compositor", "compositor", ["umbriel", "hyprland", "both"], comp, desc=(
+                "The window manager saltator sits on.",
+                "Umbriel is the main target; Hyprland (0.57+, Lua config) works too.")),
+            Opt("config", "config", ["saltator's", "keep mine"], 0, desc=(
+                "Use saltator's compositor config, or leave yours alone.",
+                "Yours is saved first and comes back on uninstall.")),
+            Opt("sddm", "login", ["install", "skip"], 0 if sddm_on else 1, desc=(
+                "An SDDM theme that follows your wallpaper and colors.",
+                "Needs sudo once; it updates itself after that.")),
+            Opt("walls", "wallpapers", ["generate", "skip"], 0, desc=(
+                "Six original grayscale pictures in ~/Pictures/Wallpapers/saltator.",
+                "saltator recolors any image, so bring your own too.")),
+            Opt("font", "font", ["install", "skip"], 0, desc=(
+                "Cozette, the bitmap-style font the whole shell is set in.",
+                "Downloaded from its GitHub release into ~/.local/share/fonts.")),
+            Opt("extras", "extras", ["include", "skip"], 0, desc=(
+                "Visualizer, recording, OCR, QR codes, night light, monitor",
+                "brightness, synced lyrics and a terminal music player.")),
         ]
-        self.focus = 0          # config rows, then len(opts) = buttons
+        self.focus = 0          # sidebar row; len(opts) = the "go" row
         self.button = 0
-        self.view = "main"
-        self.scroll = 0
         self.message = ""
 
     def refresh(self):
@@ -364,135 +303,131 @@ class App:
         return [p[0] for p in self.wanted() if not self.have(p[0])]
 
     def buttons(self):
-        first = "Update" if self.inst_ver else "Install"
-        return [(first, GREEN), ("Reinstall", B), ("Uninstall", RED), ("Exit", TEXT)]
+        return ["update" if self.inst_ver else "install", "reinstall", "uninstall", "exit"]
 
     # ------------------------------------------------------------ drawing
-    def box(self, title, rows, w, color=A):
-        """rounded box with the title in the top edge; rows are (label, value) or raw strings"""
-        t = f" {title} "
-        top = fg(color) + "╭─" + R + fg(color) + BOLD + t + R + fg(color) + "─" * (w - 3 - len(t)) + "╮" + R
-        out = [top]
-        for r in rows:
-            out.append(fg(color) + "│" + R + pad(r, w - 2) + fg(color) + "│" + R)
-        out.append(fg(color) + "╰" + "─" * (w - 2) + "╯" + R)
-        return out
+    def block(self, text, on, warn=False):
+        """the shell's Block: inverted when on, plain otherwise"""
+        if on:
+            return bg(WARN if warn else FG) + fg(BG) + BOLD + f" {text} " + R
+        return fg(WARN if warn else DIM) + f" {text} " + R
 
-    def kv(self, rows, w, keyw=9, colors=None):
-        out = []
-        for i, (k, v) in enumerate(rows):
-            c = (colors or {}).get(k, TEXT)
-            out.append(" " + fg(DIM) + k.ljust(keyw) + R + fg(c) + clip(v, w - keyw - 4) + R)
-        return out
-
-    def main_lines(self, cols, rows):
-        W = min(max(84, cols - 8), 100)
-        hv = f" ({self.hash})" if self.hash else ""
-        if self.inst_ver and self.inst_ver != self.ver:
-            vl = fg(GREEN) + BOLD + "Update  " + R + fg(DIM) + f"v{self.inst_ver} → " + R + fg(B) + BOLD + f"v{self.ver}" + R + fg(DIM) + hv + R
-        elif self.inst_ver:
-            vl = fg(GREEN) + BOLD + "Installed  " + R + fg(B) + BOLD + f"v{self.ver}" + R + fg(DIM) + hv + R
-        else:
-            vl = fg(A) + BOLD + "Install  " + R + fg(B) + BOLD + f"v{self.ver}" + R + fg(DIM) + hv + R
-        head = header(cols, rows, [fg(TEXT) + "a two-tone desktop for Wayland" + R, vl])
-
-        half = (W - 2) // 2
-        sysbox = self.box("System", self.kv(list(self.info.items()), half), half)
-        links = [("GitHub", self.url), ("Issues", self.url + "/issues"), ("Wiki", "README.md in the repo"),
-                 ("License", "MIT")]
-        linkbox = self.box("Links", self.kv(links, W - half - 2, colors={"GitHub": GREEN, "Issues": B}), W - half - 2)
-        boxes = [a + "  " + b for a, b in zip(sysbox, linkbox)]
-
+    def sidebar(self, h, w):
         rows = []
+        miss = self.missing()
         for i, o in enumerate(self.opts):
-            sel = self.focus == i
             if o.key == "packages":
-                miss = self.missing()
-                n = len(self.wanted())
-                val = fg(DIM) + f"{n} pkgs · " + R + (fg(GREEN) + "All installed" + R if not miss
-                                                         else fg(B) + BOLD + f"{len(miss)} to install" + R)
+                state = "ok" if not miss else str(len(miss))
             else:
-                parts = []
-                for j, c in enumerate(o.choices):
-                    if j == o.value:
-                        parts.append(fg(GREEN) + "● " + BOLD + c + R)
-                    else:
-                        parts.append(fg(DIM) + "○ " + c + R)
-                val = "  ".join(parts)
-            act = (fg(A) + BOLD + f"{o.enter} ›" + R) if sel else (fg(DIM) + f"{o.enter} ›" + R if o.enter != "Toggle" else fg(DIM) + "Toggle" + R)
-            label = (fg(TEXT) + BOLD if sel else fg(TEXT)) + o.label.ljust(20) + R
-            body = " " + label + "  " + val
-            line = pad(body, W - 4 - vlen(act)) + act + " "
-            if sel:
-                line = fg(A) + "▌" + R + bg(SEL) + line.replace(R, R + bg(SEL)) + R
+                state = {"saltator's": "ours", "keep mine": "mine", "generate": "yes", "include": "yes",
+                         "install": "yes", "skip": "no"}.get(o.choices[o.value], o.choices[o.value])
+            rows.append((f"{i + 1:02d} {o.label}", state, i))
+        rows.append(("", "", None))
+        rows.append(("→  go", "", len(self.opts)))
+        out = []
+        for name, state, idx in rows:
+            if idx is None:
+                out.append(" " * w)
+                continue
+            body = " " + name.ljust(w - 3 - len(state)) + state + " "
+            if idx == self.focus:
+                out.append(bg(FG) + fg(BG) + BOLD + pad(body[:w], w) + R)
             else:
-                line = " " + line
-            rows.append(line[:])
-        cfg = self.box("Configuration", rows, W)
+                out.append(" " + fg(FG) + name.ljust(w - 3 - len(state)) + R + fg(DIM) + state + R + " ")
+        mark = mark_lines()
+        while len(out) < h - len(mark) - 1:
+            out.append(" " * w)
+        out = out[: h - len(mark) - 1]
+        out += [" " * ((w - 12) // 2) + m for m in mark] + [" " * w]
+        return out
 
-        btns = []
-        for j, (name, c) in enumerate(self.buttons()):
-            if self.focus == len(self.opts) and self.button == j:
-                btns.append(fg(c) + BOLD + "[ ▸ " + name + " ]" + R)
+    def pane(self, w):
+        out = []
+        if self.focus < len(self.opts):
+            o = self.opts[self.focus]
+            out += [fg(BRIGHT) + BOLD + spaced(o.label.upper()) + R, ""]
+            out += [fg(DIM) + clip(d, w) + R for d in o.desc]
+            out.append("")
+            if o.key == "packages":
+                out += self.pkg_grid(w)
             else:
-                btns.append(fg(FAINT) + "[ " + R + fg(c) + name + R + fg(FAINT) + " ]" + R)
-        brow = "   ".join(btns)
-        hints = (fg(A) + BOLD + "↑↓" + R + fg(DIM) + " Navigate   " + R + fg(A) + BOLD + "←→" + R + fg(DIM) + " Switch / toggle   " + R
-                 + fg(A) + BOLD + "Enter" + R + fg(DIM) + " Select   " + R + fg(A) + BOLD + "q" + R + fg(DIM) + " Quit" + R)
+                out.append("".join(self.block(c, j == o.value) + " " for j, c in enumerate(o.choices)))
+                out += ["", fg(FAINT) + "←→ change   ↑↓ step   enter next" + R]
+        else:
+            out += [fg(BRIGHT) + BOLD + spaced("READY") + R, ""]
+            plan = [("packages", f"{len(self.wanted())} needed, {len(self.missing())} to install"),
+                    ("compositor", self.opt("compositor").choices[self.opt("compositor").value]
+                     + ("" if self.on("config") else ", your config kept")),
+                    ("login", "saltator theme" if self.on("sddm") else "unchanged"),
+                    ("wallpapers", "6 generated" if self.on("walls") else "none"),
+                    ("font", "cozette" if self.on("font") else "skipped"),
+                    ("extras", "yes" if self.on("extras") else "no")]
+            for k, v in plan:
+                out.append(fg(DIM) + k.ljust(12) + R + fg(FG) + v + R)
+            out.append("")
+            out.append(fg(DIM) + "system".ljust(12) + R + fg(FG) + clip(self.info.get("OS", "?"), w - 12) + R)
+            out.append(fg(DIM) + "".ljust(12) + R + fg(FG) + clip(self.info.get("CPU", "?"), w - 12) + R)
+            out.append(fg(DIM) + "".ljust(12) + R + fg(FG) + clip(self.info.get("GPU", "?"), w - 12) + R)
+            out.append(fg(DIM) + "backups".ljust(12) + R + fg(FG) + "~/.local/share/saltator/backups" + R)
+            out.append("")
+            out.append("".join(self.block(b, j == self.button, warn=(b == "uninstall")) + " "
+                               for j, b in enumerate(self.buttons())))
+            out += ["", fg(FAINT) + "←→ pick   enter run" + R]
+        return out
 
-        body = boxes + [""] + cfg + [""]
-        body.append(" " * max(0, (W - vlen(brow)) // 2) + brow)
-        body.append("")
-        body.append(" " * max(0, (W - vlen(hints)) // 2) + hints)
-        if self.message:
-            body += ["", " " * max(0, (W - len(self.message)) // 2) + fg(B) + self.message + R]
-        return [(head + [""], max(vlen(l) for l in head)), (body, W)]
-
-    def pkg_lines(self, rows_avail):
-        W = 84
-        out = [grad("PACKAGES", bold=True) + fg(DIM) + "   what saltator needs for your choices" + R, ""]
-        names = {"core": "Core", "umbriel": "Umbriel", "hyprland": "Hyprland", "extras": "Extras", "sddm": "Login screen"}
-        body = []
-        last = None
-        for name, group, why in self.wanted():
-            if group != last:
-                body.append("")
-                body.append(fg(A) + BOLD + names[group] + R)
-                last = group
-            ok = self.have(name)
-            src = "repo" if name in self.repo else "AUR"
-            mark = fg(GREEN) + "✓" + R if ok else fg(B) + "✗" + R
-            body.append(f"  {mark} " + fg(TEXT) + name.ljust(22) + R + fg(DIM) + src.ljust(6) + why + R)
-        h = max(3, rows_avail - 5)
-        self.scroll = max(0, min(self.scroll, len(body) - h))
-        out += body[self.scroll:self.scroll + h]
-        out += ["", fg(DIM) + "AUR packages need yay or paru.   " + R + fg(A) + BOLD + "↑↓" + R + fg(DIM) + " scroll   " + R
-                + fg(A) + BOLD + "Esc" + R + fg(DIM) + " back" + R]
-        return [(out, W)]
+    def pkg_grid(self, w):
+        pk = self.wanted()
+        have = sum(1 for p in pk if self.have(p[0]))
+        cells = 24
+        filled = round(cells * have / max(1, len(pk)))
+        out = [fg(FG) + "█" * filled + R + fg(FAINT) + "░" * (cells - filled) + R + fg(DIM) + f"  {have}/{len(pk)} installed" + R, ""]
+        colw = 22
+        ncol = max(1, w // colw)
+        nrow = -(-len(pk) // ncol)
+        for r in range(nrow):
+            line = ""
+            for c in range(ncol):
+                i = c * nrow + r
+                if i < len(pk):
+                    name = pk[i][0]
+                    ok = self.have(name)
+                    tag = "" if name in self.repo else "*"
+                    line += (fg(DIM) + "· " if ok else fg(BRIGHT) + BOLD + "+ ") + clip(name + tag, colw - 3).ljust(colw - 2) + R
+            out.append(line)
+        out += ["", fg(FAINT) + "+ to install   * from the AUR" + R]
+        return out
 
     def render(self):
         cols, rows = shutil.get_terminal_size((100, 40))
-        blocks = self.main_lines(cols, rows) if self.view == "main" else self.pkg_lines(rows)
-        total = sum(len(b) for b, _ in blocks)
-        buf = ["\033[H\033[2J"] + ["\n"] * max(0, (rows - total) // 2)
-        for lines, w in blocks:
-            left = max(0, (cols - w) // 2)
-            buf += [" " * left + l + "\n" for l in lines]
-        sys.stdout.write("".join(buf).rstrip("\n"))
+        W = min(cols - 2, 96)
+        side = 24
+        pw = W - side - 5
+        pane = self.pane(pw)
+        H = max(len(pane) + 2, 22)
+        bar_l = bg(FG) + fg(BG) + BOLD + " saltator " + R + fg(FG) + f"  v{self.ver}" + R + fg(DIM) + "  installer" + R
+        state = ("installed v" + self.inst_ver) if self.inst_ver else "not installed"
+        bar_r = fg(DIM) + self.url + "   " + R + fg(FG) + state + " " + R
+        top = bar_l + " " * max(1, W - vlen(bar_l) - vlen(bar_r)) + bar_r
+        lines = [top, fg(FAINT) + "┌" + "─" * side + "┬" + "─" * (W - side - 3) + "┐" + R]
+        sb = self.sidebar(H, side)
+        for i in range(H):
+            p = pane[i - 1] if 0 < i <= len(pane) else ""
+            lines.append(fg(FAINT) + "│" + R + pad(sb[i], side) + fg(FAINT) + "│ " + R + pad(p, pw) + fg(FAINT) + " │" + R)
+        lines.append(fg(FAINT) + "└" + "─" * side + "┴" + "─" * (W - side - 3) + "┘" + R)
+        hint = fg(DIM) + "↑↓ step   ←→ change   tab go   q quit" + R
+        if self.message:
+            hint = fg(WARN) + self.message + R
+        lines.append(" " + hint)
+        left = max(0, (cols - W) // 2)
+        topn = max(0, (rows - len(lines)) // 2)
+        buf = "\033[H\033[2J" + "\n" * topn + "".join(" " * left + l + "\n" for l in lines)
+        sys.stdout.write(buf.rstrip("\n"))
         sys.stdout.flush()
 
     # ------------------------------------------------------------ keys
     def key(self, k):
         n = len(self.opts)
         self.message = ""
-        if self.view == "pkgs":
-            if k in ("\x1b", "q", "\r", "\x7f"):
-                self.view = "main"
-            elif k in ("UP", "k"):
-                self.scroll -= 1
-            elif k in ("DOWN", "j"):
-                self.scroll += 1
-            return None
         if k in ("q", "\x1b", "\x03"):
             return "exit"
         if k in ("UP", "k"):
@@ -511,12 +446,8 @@ class App:
                     o.value = (o.value + d) % len(o.choices)
         elif k in ("\r", " "):
             if self.focus == n:
-                return self.buttons()[self.button][0].lower()
-            o = self.opts[self.focus]
-            if o.key == "packages":
-                self.view, self.scroll = "pkgs", 0
-            elif o.choices:
-                o.value = (o.value + 1) % len(o.choices)
+                return self.buttons()[self.button]
+            self.focus += 1
         return None
 
 
@@ -853,7 +784,7 @@ def confirm(question):
 
 def act(app, what):
     print("\033[2J\033[H", end="")
-    print(grad("SALTATOR", bold=True) + fg(DIM) + f"  {what}" + R + "\n")
+    print(bg(FG) + fg(BG) + BOLD + " saltator " + R + fg(DIM) + f"  {what}" + R + "\n")
     try:
         if what in ("install", "update"):
             do_install(app)
