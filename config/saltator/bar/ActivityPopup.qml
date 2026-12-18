@@ -100,7 +100,7 @@ PanelWindow {
         return source === "local" ? (n ? hm(n) + " on" : "off")
                                   : (n ? n : "no") + " contribution" + (n === 1 ? "" : "s");
     }
-    function dayName(iso) { return Qt.formatDate(new Date(iso + "T12:00:00"), "ddd d MMM yyyy"); }
+    function dayName(iso) { return Theme.fmt(new Date(iso + "T12:00:00"), "ddd d MMM yyyy"); }
     readonly property string summary: !act || act.error ? "" : source === "local"
         ? Math.round(act.total / 60) + "h of PC time in the last year"
         : act.total + " contributions in the last year"
@@ -112,7 +112,7 @@ PanelWindow {
             const c = weeks[w][0];
             if (!c) continue;
             const m = Number(c.d.slice(5, 7));
-            if (m !== prev && w - lastCol >= 3) { out.push({ col: w, name: Qt.locale("en_US").monthName(m - 1, Locale.ShortFormat) }); lastCol = w; }
+            if (m !== prev && w - lastCol >= 3) { out.push({ col: w, name: Theme.loc.monthName(m - 1, Locale.ShortFormat) }); lastCol = w; }
             prev = m;
         }
         return out;

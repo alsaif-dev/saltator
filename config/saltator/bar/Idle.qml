@@ -20,6 +20,14 @@ Scope {
         onIsIdleChanged: if (isIdle) Quickshell.execDetached(["saltator", "idle", "lock"])
     }
 
+    // screensaver (settings > Fun): Theme.saverOn while idle; any input clears it
+    IdleMonitor {
+        enabled: !idle.paused && (Theme.settings.fun_saver ?? "off") !== "off"
+        timeout: Math.max(1, Theme.settings.fun_saver_after ?? 5) * 60
+        respectInhibitors: true
+        onIsIdleChanged: Theme.saverOn = isIdle
+    }
+
     IdleMonitor {
         id: offMon
         property bool turnedOff: false

@@ -45,7 +45,7 @@ size = 24
 # ------------------------------------------------------------------------------
 # Look: dwindle tiling, light inner border + dark outer ring, big gaps
 [include.optional]
-files = ["saltator-colors.toml", "game-mode.toml"]
+files = ["saltator-colors.toml", "game-mode.toml", "saltator-fun.toml"]
 
 [appearance]
 prefer_no_csd = true

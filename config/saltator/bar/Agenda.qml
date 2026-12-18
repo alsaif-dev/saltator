@@ -63,10 +63,11 @@ Singleton {
         const h = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
         return (h ? h + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0");
     }
-    function clock(due) { return Qt.formatDateTime(new Date(due), new Date(due).toDateString() === new Date().toDateString() ? "HH:mm" : "ddd dd.MM HH:mm"); }
+    function clock(due) { return Theme.fmt(new Date(due), new Date(due).toDateString() === new Date().toDateString() ? "HH:mm" : "ddd dd.MM HH:mm"); }
 
     // ---- edits
     function add(item) {
+        if (item.kind === "timer" || item.kind === "reminder") Theme.achieve("timer");
         item.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         item.done = false;
         item.fired = false;

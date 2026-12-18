@@ -69,6 +69,7 @@ Singleton {
 
         onNotification: n => {
             n.tracked = true;
+            Theme.bump("notifs", 1, 500, "notifs500");
             const t = Object.assign({}, notifs.times);
             t[n.id] = Date.now();
             notifs.times = t;

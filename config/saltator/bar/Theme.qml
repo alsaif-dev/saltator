@@ -7,7 +7,9 @@ import Quickshell.Io
 Singleton {
     id: theme
 
-    property var c: ({ bg: "#221838", bg_alt: "#2e2150", fg: "#cfc6ee", bright: "#ece8f7", mid: "#6e5fa8", dim: "#5d5677", outer: "#130e22" })
+    // colors.json; c is what everything draws with (party mode spins its hue, see below)
+    property var cFile: ({ bg: "#221838", bg_alt: "#2e2150", fg: "#cfc6ee", bright: "#ece8f7", mid: "#6e5fa8", dim: "#5d5677", outer: "#130e22" })
+    readonly property var c: partyOn ? partyColors : cFile
     readonly property string font: "CozetteVector"
     readonly property string home: Quickshell.env("HOME")
 
@@ -48,6 +50,22 @@ Singleton {
         bar_gradient: true,     // meters / progress / cava bars fade theme color -> white
         glitch: false,          // bar + desktop widget text corrupts for a moment now and then
         glitch_amount: 40,      // 10 = a rare blip .. 100 = almost always glitching
+        lang: "auto",           // auto ($LANG) | en | ru: shell text language (lang/ru.json)
+        // fun page
+        fun_activate: false,    // "Activate Linux" watermark, bottom right of every screen
+        fun_activate_name: "Linux", // Linux | saltator | distro
+        fun_dvd: false,         // bouncing logo on the desktop
+        fun_snow: false,        // snow falls over the wallpaper
+        fun_text: "off",        // off | uwu | leet | backwards: bar + desktop widget text
+        fun_trail: false,       // sparks behind the cursor over the desktop
+        fun_rain: "off",        // off | on | weather (rain / snow / thunder from wttr.in for your IP's location)
+        fun_season: false,      // leaves, petals, fireflies, bats on Halloween, fireworks at New Year
+        fun_saver: "off",       // off | pipes | stars | matrix: screensaver when idle (before the lock)
+        fun_saver_after: 5,     // minutes
+        fun_haunt: false,       // the bar misbehaves for a few seconds now and then
+        fun_flip: false,        // once a day every screen turns upside down (apps too) for half a minute
+        fun_secret: false,      // konami code in the launcher unlocks the secret section
+        fun_party: false,       // secret: the theme hue spins
     })
     readonly property string barPos: ["top", "left", "right"].includes(settings.bar_position) ? settings.bar_position : "bottom"
     readonly property bool top: barPos === "top"
@@ -94,6 +112,7 @@ Singleton {
         { key: "bt", name: "Bluetooth", desc: "connected devices, click for bt" },
         { key: "launcher", name: "Apps", desc: "button that opens the launcher" },
         { key: "lock", name: "Lock", desc: "button that locks the screen" },
+        { key: "mood", name: "Mood", desc: "a little face that reacts to CPU, RAM and heat" },
     ]
     readonly property var deskWidgets: [
         // cat = edit toolbar group, w = default width, h = default height for cards that stretch (else from content)
@@ -106,6 +125,7 @@ Singleton {
         { key: "cava", cat: "media", w: 300, h: 162, name: "Bare visualizer", desc: "just the bars, no card behind them", preset: { frame: false } },
         { key: "stats", cat: "system", w: 300, name: "System", desc: "cpu ram temp disk meters" },
         { key: "batteries", cat: "system", w: 300, name: "Batteries", desc: "every device with a battery" },
+        { key: "guestbook", cat: "time", w: 300, h: 200, name: "Guestbook", desc: "a sticky note anyone can scribble on" },
         { key: "activity", cat: "system", w: 580, minW: 580, minH: 200, name: "Activity", desc: "pfp + a year of PC time or github" },
     ]
     readonly property var deskCats: [
@@ -336,6 +356,353 @@ Singleton {
     property string barMenuOn: ""   // output whose bar menu should open (IPC); reset after use
     property string output: ""
 
+    // ---- language: settings.lang (auto follows $LANG). GradText runs every label through tr(); lang/ru.json has
+    // exact strings ("exact") and regex rewrites for built-up ones ("patterns": [[regex, replacement], ...])
+    readonly property string lang: {
+        const l = settings.lang;
+        if (l === "en" || l === "ru") return l;
+        return /^ru/.test(Quickshell.env("LANG") || "") ? "ru" : "en";
+    }
+    readonly property bool ru: lang === "ru"
+    readonly property var loc: Qt.locale(ru ? "ru_RU" : "en_US")
+    property var dict: ({ exact: {}, patterns: [] })
+    readonly property var dictRe: (dict.patterns || []).map(p => [new RegExp(p[0]), p[1]])
+    FileView {
+        path: Quickshell.shellDir + "/lang/ru.json"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: { try { theme.dict = JSON.parse(text()); } catch (e) { console.warn("ru.json:", e); } }
+    }
+    function tr(str) {
+        if (!ru || !str) return str;
+        const s = String(str);
+        const hit = dict.exact[s];
+        if (hit !== undefined) return hit;
+        for (const [re, rep] of dictRe) if (re.test(s)) return s.replace(re, rep);
+        return s;
+    }
+    // dates in the shell's language (Qt.formatDateTime would use the system locale)
+    function fmt(d, f) { return new Date(d).toLocaleString(loc, f); }
+
+    // fun text (settings.fun_text) for the bar + desktop widgets, same windows as the glitch
+    readonly property string funText: ["uwu", "leet", "backwards"].includes(settings.fun_text) ? settings.fun_text : "off"
+    function funnyText(str) {
+        if (funText === "uwu")
+            return str.replace(/[rl]/g, "w").replace(/[RL]/g, "W").replace(/[рл]/g, "в").replace(/[РЛ]/g, "В")
+                .replace(/n([aeiou])/g, "ny$1").replace(/N([AEIOU])/g, "NY$1");
+        if (funText === "leet") {
+            const m = { a: "4", e: "3", i: "1", o: "0", s: "5", t: "7", A: "4", E: "3", I: "1", O: "0", S: "5", T: "7",
+                        "а": "4", "е": "3", "о": "0", "з": "3", "А": "4", "Е": "3", "О": "0", "З": "3", "ч": "4", "Ч": "4" };
+            return Array.from(str).map(ch => m[ch] ?? ch).join("");
+        }
+        if (funText === "backwards") return Array.from(str).reverse().join("");
+        return str;
+    }
+    // distro name for the fun watermark / panic (NAME= in /etc/os-release)
+    property string distro: ""
+    FileView {
+        path: "/etc/os-release"
+        onLoaded: { const m = text().match(/^NAME="?([^"\n]+)"?/m); if (m) theme.distro = m[1]; }
+    }
+    // cursor over the desktop (Desktop.qml reports it; Wayland only tells us while it's over our own surfaces):
+    // { out: output name, x, y (screen-local), t: ms }. Fun.qml's pet and trail follow it
+    property var pointer: ({ out: "", x: -1, y: -1, t: 0 })
+    function pointerAt(out, x, y) { pointer = { out: out, x: x, y: y, t: Date.now() }; }
+
+
+    // ================= fun (settings > Fun; drawn by Fun*.qml)
+
+    // pranks: "" | "panic" | "bsod" | "update" (FunPrank.qml, every screen, any key / click ends it)
+    property string prank: ""
+    function startPrank(kind) { prank = kind; achieve("prank"); collect("prank", kind, ["panic", "bsod", "update"], "allpranks"); }
+
+    // the bar's rect per output, screen-local { "DP-1": {x, y, w, h} }: rain lands on it (FunWeather.qml)
+    property var barRects: ({})
+    function setBarRect(out, r) {
+        const o = barRects[out];
+        if (o && o.x === r.x && o.y === r.y && o.w === r.w && o.h === r.h) return;
+        barRects = Object.assign({}, barRects, { [out]: r });
+    }
+
+    // weather for fun_rain "weather": "clear" | "rain" | "snow" | "thunder", every 30 min from wttr.in
+    property string weather: "clear"
+    Process {
+        id: weatherProc
+        command: ["curl", "-s", "-m", "10", "https://wttr.in/?format=%C"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const t = text.toLowerCase();
+                theme.weather = /thunder|storm/.test(t) ? "thunder" : /snow|sleet|blizzard|ice/.test(t) ? "snow"
+                    : /rain|drizzle|shower/.test(t) ? "rain" : "clear";
+            }
+        }
+    }
+    Timer {
+        running: theme.settings.fun_rain === "weather"
+        interval: 30 * 60000
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: weatherProc.running = true
+    }
+    readonly property bool raining: settings.fun_rain === "on" || (settings.fun_rain === "weather" && (weather === "rain" || weather === "thunder"))
+    readonly property bool thunder: settings.fun_rain === "on" || (settings.fun_rain === "weather" && weather === "thunder")
+    readonly property bool weatherSnow: settings.fun_rain === "weather" && weather === "snow"
+
+    // season for fun_season: winter (snow) | spring (petals) | summer (fireflies at night) | autumn (leaves),
+    // halloween (bats, Oct 31), newyear (fireworks, Dec 31 23:55 .. Jan 1 01:00)
+    property date now: new Date()
+    Timer { interval: 30000; running: true; repeat: true; onTriggered: theme.now = new Date() }
+    readonly property string season: {
+        const m = now.getMonth(), d = now.getDate(), h = now.getHours();
+        if ((m === 11 && d === 31 && h === 23 && now.getMinutes() >= 55) || (m === 0 && d === 1 && h < 1)) return "newyear";
+        if (m === 9 && d === 31) return "halloween";
+        if (m === 11 || m <= 1) return "winter";
+        if (m <= 4) return "spring";
+        if (m <= 7) return h >= 21 || h < 5 ? "summer" : "";
+        return "autumn";
+    }
+
+    // haunted bar (fun_haunt): every few minutes, for ~4 s, haunt = "clock" (runs backwards) | "vol" (counts to 666)
+    // | "ws" (workspace numbers shuffle); hauntText is what the haunted widget shows meanwhile
+    property string haunt: ""
+    property string hauntText: ""
+    property int hauntStep: 0
+    Timer {
+        running: theme.settings.fun_haunt === true
+        interval: 60000
+        repeat: true
+        onTriggered: {
+            interval = (3 + Math.random() * 7) * 60000;
+            theme.startHaunt(["clock", "vol", "ws"][Math.floor(Math.random() * 3)]);
+        }
+    }
+    function startHaunt(kind) { haunt = kind; hauntStep = 0; hauntTick.restart(); achieve("haunted"); }
+    Timer {
+        id: hauntTick
+        interval: 90
+        repeat: true
+        onTriggered: {
+            const n = ++theme.hauntStep;
+            if (theme.haunt === "clock") {
+                theme.hauntText = theme.fmt(new Date(Date.now() - n * n * 7300), "HH:mm:ss");
+            } else if (theme.haunt === "vol") {
+                const v = n < 30 ? 80 + (666 - 80) * n / 30 : n < 38 ? 666 : 666 - (666 - 80) * (n - 38) / 6;
+                theme.hauntText = "VOL " + Math.max(80, Math.round(v)) + "%";
+                if (v >= 666) theme.achieve("666");
+            } else {
+                theme.hauntText = String(Math.floor(Math.random() * 6));
+            }
+            if (n > 44) { stop(); theme.haunt = ""; }
+        }
+    }
+
+    // upside down (fun_flip): once a day at a random time every screen turns over for 30 s; flip() to try.
+    // Umbriel: `saltator flip` (a screen effect, so apps turn too); Hyprland: only the bar + desktop turn
+    property bool flipped: false
+    function flip() {
+        achieve("flip");
+        if (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) { flipped = true; flipBack.restart(); }
+        else Quickshell.execDetached(["saltator", "flip"]);
+    }
+    Timer { id: flipBack; interval: 30000; onTriggered: theme.flipped = false }
+    Timer {
+        running: theme.settings.fun_flip === true
+        interval: (2 + Math.random() * 18) * 3600000
+        repeat: true
+        onTriggered: { theme.flip(); interval = (20 + Math.random() * 8) * 3600000; }
+    }
+
+    // screensaver (fun_saver): Idle.qml sets saverOn, FunSaver.qml draws it
+    property bool saverOn: false
+
+    // party mode (secret): the palette's hue goes round
+    readonly property bool partyOn: settings.fun_party === true && settings.fun_secret === true
+    property real partyHue: 0
+    Timer { running: theme.partyOn; interval: 250; repeat: true; onTriggered: theme.partyHue = (theme.partyHue + 12) % 360 }
+    readonly property var partyColors: {
+        const out = {};
+        for (const k in cFile) out[k] = hueShift(cFile[k], partyHue);
+        return out;
+    }
+    function hueShift(hex, deg) {
+        const col = Qt.color(hex);
+        if (col.hslSaturation <= 0.02) return hex;
+        const h = col.hslHue < 0 ? 0 : col.hslHue;
+        const c2 = Qt.hsla(((h * 360 + deg) % 360) / 360, col.hslSaturation, col.hslLightness, 1);
+        return "#" + [c2.r, c2.g, c2.b].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+    }
+
+    // konami code (launcher): ↑↑↓↓←→←→BA unlocks the secret section on the Fun page
+    property int konamiAt: 0
+    function konamiKey(key) {
+        const seq = [Qt.Key_Up, Qt.Key_Up, Qt.Key_Down, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right, Qt.Key_Left, Qt.Key_Right, Qt.Key_B, Qt.Key_A];
+        konamiAt = key === seq[konamiAt] ? konamiAt + 1 : key === seq[0] ? 1 : 0;
+        if (konamiAt < seq.length) return false;
+        konamiAt = 0;
+        if (settings.fun_secret !== true) set("fun_secret", true);
+        achieve("konami");
+        return true;
+    }
+
+    // achievements: ~/.local/state/saltator/achievements.json { got: {id: ms}, count: {name: n} };
+    // a new one pops up as a notification
+    readonly property var achievementList: [
+        { id: "prank", name: "Gotcha", desc: "set off a prank" },
+        { id: "konami", name: "Up up down down", desc: "typed the konami code in the launcher" },
+        { id: "corner", name: "It hit the corner!", desc: "the bouncing logo hit a corner" },
+        { id: "uptime", name: "Never sleeps", desc: "7 days of uptime" },
+        { id: "settings", name: "Tinkerer", desc: "opened settings 100 times" },
+        { id: "owl", name: "Night owl", desc: "at the computer at 3 am" },
+        { id: "saver", name: "Mesmerized", desc: "watched the screensaver for a minute" },
+        { id: "flip", name: "Australia", desc: "saw the desktop upside down" },
+        { id: "lightning", name: "Shocking", desc: "saw lightning on the desktop" },
+        { id: "newyear", name: "Happy New Year", desc: "here for the fireworks at midnight" },
+        { id: "party", name: "Party animal", desc: "turned on party mode" },
+        // fun page
+        { id: "glitch", name: "Corrupted", desc: "turned on the glitches" },
+        { id: "glitch_max", name: "Total meltdown", desc: "glitches at 100%" },
+        { id: "uwu", name: "OwO what's this", desc: "made the bar talk uwu" },
+        { id: "haunted", name: "Ghost in the shell", desc: "saw the bar haunted" },
+        { id: "666", name: "Turn it up to 666", desc: "watched the volume climb to 666%" },
+        { id: "watermark", name: "Genuine advantage", desc: "put up the Activate Linux watermark" },
+        { id: "weather", name: "Weatherman", desc: "made it rain or snow on the desktop" },
+        { id: "seasons", name: "Four seasons", desc: "turned on the seasons" },
+        { id: "dvd", name: "Waiting for the corner", desc: "turned on the bouncing logo" },
+        { id: "corner10", name: "Corner collector", desc: "the logo hit 10 corners in one go" },
+        { id: "trail", name: "Leave a mark", desc: "turned on the cursor trail" },
+        { id: "allpranks", name: "Prankster", desc: "tried all three pranks" },
+        { id: "savers", name: "Screensaver connoisseur", desc: "watched pipes, stars and matrix" },
+        { id: "guestbook", name: "Was here", desc: "scribbled in the guestbook" },
+        { id: "mood", name: "How are you", desc: "put the mood face in the bar" },
+        { id: "poke", name: "Stop poking me", desc: "poked the mood face 15 times" },
+        // the shell
+        { id: "russian", name: "Привет", desc: "switched the shell to Russian" },
+        { id: "sideways", name: "Sideways", desc: "moved the bar to a side" },
+        { id: "hoarder", name: "Hoarder", desc: "8 desktop cards on screen" },
+        { id: "rebind", name: "Rebinder", desc: "changed a keybind" },
+        { id: "themes", name: "Interior designer", desc: "changed the theme 10 times" },
+        { id: "themes50", name: "Chameleon", desc: "changed the theme 50 times" },
+        { id: "launch100", name: "Power user", desc: "started 100 apps from the launcher" },
+        { id: "launch1000", name: "Launch control", desc: "started 1000 apps from the launcher" },
+        { id: "calc", name: "Math nerd", desc: "used the launcher calculator" },
+        { id: "timer", name: "Egg timer", desc: "set a timer or a reminder" },
+        { id: "shot", name: "Say cheese", desc: "took a screenshot" },
+        { id: "shot50", name: "Paparazzi", desc: "took 50 screenshots" },
+        { id: "rec", name: "Director", desc: "recorded the screen" },
+        { id: "night", name: "Easy on the eyes", desc: "turned on night light" },
+        { id: "awake", name: "Insomnia", desc: "kept the screen awake" },
+        { id: "game", name: "Gamer", desc: "turned on game mode" },
+        { id: "dnd", name: "Leave me alone", desc: "turned on do not disturb" },
+        { id: "notifs500", name: "Popular", desc: "got 500 notifications" },
+        // the machine and the clock
+        { id: "uptime1", name: "Marathon", desc: "24 hours of uptime" },
+        { id: "uptime30", name: "Server mode", desc: "30 days of uptime" },
+        { id: "cpu", name: "Flatline", desc: "CPU at 100%" },
+        { id: "hot", name: "Toasty", desc: "CPU at 90°C" },
+        { id: "ram", name: "Out of memory", desc: "RAM over 95% full" },
+        { id: "early", name: "Early bird", desc: "at the computer at 6 am" },
+        { id: "midnight", name: "Witching hour", desc: "here when the clock struck midnight" },
+        { id: "friday13", name: "Unlucky", desc: "at the computer on Friday the 13th" },
+        { id: "birthday", name: "Happy birthday", desc: "here on December 18, saltator's birthday" },
+        { id: "all", name: "Completionist", desc: "every other achievement" },
+    ]
+    property var ach: ({ got: {}, count: {} })
+    FileView {
+        id: achFile
+        path: theme.home + "/.local/state/saltator/achievements.json"
+        __printErrors: false
+        onLoaded: { try { const d = JSON.parse(text()); theme.ach = { got: d.got || {}, count: d.count || {} }; } catch (e) {} theme.achReady = true; }
+        onLoadFailed: theme.achReady = true
+    }
+    // nothing is awarded before the file is read (else a restart would award everything again)
+    property bool achReady: false
+    property var achWaiting: []
+    onAchReadyChanged: { const w = achWaiting; achWaiting = []; for (const id of w) achieve(id); }
+    function achieve(id) {
+        if (!achReady) { if (!achWaiting.includes(id)) achWaiting = achWaiting.concat([id]); return; }
+        if (ach.got[id]) return;
+        const a = achievementList.find(x => x.id === id);
+        if (!a) return;
+        ach = { got: Object.assign({}, ach.got, { [id]: Date.now() }), count: ach.count };
+        achFile.setText(JSON.stringify(ach, null, 1) + "\n");
+        if (id !== "all" && achievementList.every(x => x.id === "all" || ach.got[x.id])) Qt.callLater(() => achieve("all"));
+        Quickshell.execDetached(["notify-send", "-a", "saltator", "-i", "starred",
+            tr("Achievement unlocked") + ": " + tr(a.name), tr(a.desc)]);
+    }
+    // counts toward an achievement (settings opens); reaching goal -> achieve(id)
+    function bump(name, by, goal, id) {
+        if (!achReady) return;
+        const n = (ach.count[name] || 0) + by;
+        ach = { got: ach.got, count: Object.assign({}, ach.count, { [name]: n }) };
+        if (n >= goal) achieve(id);
+        else if (Math.floor(n * 10 / goal) !== Math.floor((n - by) * 10 / goal))
+            achFile.setText(JSON.stringify(ach, null, 1) + "\n");
+    }
+    function count(name) { return ach.count[name] || 0; }
+    // marks one of a set (pranks tried, screensavers watched): all of them -> achieve(id)
+    function collect(set, item, all, id) {
+        if (!achReady) return;
+        const key = set + ":" + item;
+        if (!ach.count[key]) ach = { got: ach.got, count: Object.assign({}, ach.count, { [key]: 1 }) };
+        if (all.every(x => ach.count[set + ":" + x])) achieve(id);
+        else achFile.setText(JSON.stringify(ach, null, 1) + "\n");
+    }
+    onSettingsOpenChanged: if (settingsOpen) bump("settings", 1, 100, "settings")
+    // switches on the fun page / in settings
+    onSettingsChanged: {
+        const s = settings;
+        if (s.glitch === true) achieve("glitch");
+        if (s.glitch === true && (s.glitch_amount ?? 40) >= 100) achieve("glitch_max");
+        if (s.fun_text === "uwu") achieve("uwu");
+        if (s.fun_activate === true) achieve("watermark");
+        if (s.fun_rain === "on" || s.fun_snow === true) achieve("weather");
+        if (s.fun_season === true) achieve("seasons");
+        if (s.fun_dvd === true) achieve("dvd");
+        if (s.fun_trail === true) achieve("trail");
+        if (lang === "ru") achieve("russian");
+        if (vertical) achieve("sideways");
+        if (s.dnd === true) achieve("dnd");
+        if (widget("mood")) achieve("mood");
+        if ((s.desktop_widgets || []).length >= 8) achieve("hoarder");
+    }
+    // the first colors.json read is the shell starting, not a new theme
+    property bool colorsSeen: false
+    onCFileChanged: {
+        if (!colorsSeen) { colorsSeen = true; return; }
+        bump("themes", 1, 10, "themes");
+        if (count("themes") >= 50) achieve("themes50");
+    }
+    onLaunchCountsChanged: {
+        let n = 0;
+        for (const k in launchCounts) n += launchCounts[k];
+        if (n >= 100) achieve("launch100");
+        if (n >= 1000) achieve("launch1000");
+    }
+    onShotSerialChanged: { bump("shots", 1, 1, "shot"); if (count("shots") >= 50) achieve("shot50"); }
+    onSaverOnChanged: if (saverOn && settings.fun_saver && settings.fun_saver !== "off") collect("saver", settings.fun_saver, ["pipes", "stars", "matrix"], "savers")
+    onPartyOnChanged: if (partyOn) achieve("party")
+    onSeasonChanged: if (season === "newyear" && now.getMonth() === 0) achieve("newyear")
+    Timer {
+        interval: 60000; running: true; repeat: true
+        onTriggered: {
+            const n = new Date(), h = n.getHours();
+            if (h === 3 && !theme.saverOn) theme.achieve("owl");
+            if (h === 6 && !theme.saverOn) theme.achieve("early");
+            if (h === 0 && n.getMinutes() === 0) theme.achieve("midnight");
+            if (n.getDay() === 5 && n.getDate() === 13) theme.achieve("friday13");
+            if (n.getMonth() === 11 && n.getDate() === 18) theme.achieve("birthday");
+            const up = SysInfo.upSec;
+            if (up >= 86400) theme.achieve("uptime1");
+            if (up >= 7 * 86400) theme.achieve("uptime");
+            if (up >= 30 * 86400) theme.achieve("uptime30");
+            if (SysInfo.active) {
+                if (SysInfo.cpu >= 99) theme.achieve("cpu");
+                if (SysInfo.temp >= 90) theme.achieve("hot");
+                if (SysInfo.ramTotal > 0 && SysInfo.ramUsed / SysInfo.ramTotal > 0.95) theme.achieve("ram");
+            }
+        }
+    }
+
     // glitch effect (settings.glitch): now and then a burst where some GradTexts in the bar and desktop
     // widgets (picked by a hash of their text and the burst's seed) show corrupted characters, in place.
     // glitch_amount (10-100) sets how often, how long and how much of the text
@@ -388,6 +755,7 @@ Singleton {
         const next = Object.assign({}, states);
         next[key] = value;
         states = next;
+        if (value && ["night", "awake", "rec"].includes(key)) achieve(key);
     }
     Process {
         running: true
@@ -428,7 +796,7 @@ Singleton {
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
-            try { theme.c = JSON.parse(text()); } catch (e) {}
+            try { theme.cFile = JSON.parse(text()); } catch (e) {}
         }
     }
 

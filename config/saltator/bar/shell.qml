@@ -17,6 +17,7 @@ ShellRoot {
     readonly property bool hypr: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") !== null && Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") !== ""
     property string net: ""
     property bool gameMode: false
+    onGameModeChanged: if (gameMode) Theme.achieve("game")
     readonly property string focusedOutput: (workspaces.find(w => w.focused) || {}).output || ""
 
     readonly property var sink: Pipewire.defaultAudioSink
@@ -53,6 +54,10 @@ ShellRoot {
         function settings(): void { Theme.toggle("settings", root.focusedOutput); }
         function settingsPage(page: string): void { Theme.settingsPage = page; Theme.settingsOpen = true; }
         function widgets(): void { Theme.deskEdit = !Theme.deskEdit; }
+        // settings > Fun: fake kernel panic on / off
+        function panic(): void { if (Theme.prank) Theme.prank = ""; else Theme.startPrank("panic"); }
+        // panic | bsod | update
+        function prank(kind: string): void { if (Theme.prank) Theme.prank = ""; else Theme.startPrank(kind || "panic"); }
         // `saltator shot`: popup with the shot (edit / text / qr / folder); edit = straight into the editor
         function shot(path: string): void {
             Theme.shot = path;
@@ -193,6 +198,7 @@ ShellRoot {
                 WallPicker { modelData: scope.modelData }
             }
             Desktop { modelData: scope.modelData }
+            Fun { modelData: scope.modelData; paused: root.gameMode }
             NotifCenter { modelData: scope.modelData; barWidth: scope.barWidth }
             TimerPopup { modelData: scope.modelData }
             CalPopup { modelData: scope.modelData }
@@ -247,6 +253,18 @@ ShellRoot {
                         Region { item: centerBox }
                         Region { item: rightBox }
                     }
+
+                    // where the bar is on its screen, for the rain to land on (FunWeather.qml)
+                    readonly property var snowRect: {
+                        const W = scope.modelData.width, H = scope.modelData.height, g = Theme.barGap;
+                        const p = Theme.barPos;
+                        return p === "bottom" ? { x: Math.round((W - width) / 2), y: H - g - height, w: width, h: height }
+                            : p === "top" ? { x: Math.round((W - width) / 2), y: g, w: width, h: height }
+                            : p === "left" ? { x: g, y: Math.round((H - height) / 2), w: width, h: height }
+                            : { x: W - g - width, y: Math.round((H - height) / 2), w: width, h: height };
+                    }
+                    onSnowRectChanged: Theme.setBarRect(scope.modelData.name, snowRect)
+                    Component.onCompleted: Theme.setBarRect(scope.modelData.name, snowRect)
 
                     TrayMenu { id: trayMenu }
                     BarMenu { id: barMenu }
@@ -308,7 +326,7 @@ ShellRoot {
                             workspaces: cWorkspaces, media: cMedia, date: cDate, clock: cClock, datetime: cDateTime,
                             cpu: cCpu, ram: cRam, temp: cTemp, disk: cDisk, battery: cBattery, uptime: cUptime,
                             tray: cTray, notifs: cNotifs, vol: cVol, net: cNet, bt: cBt,
-                            launcher: cLauncher, lock: cLock, panel: cPanel,
+                            launcher: cLauncher, lock: cLock, panel: cPanel, mood: cMood,
                         })[key] ?? null;
                     }
 
@@ -325,7 +343,7 @@ ShellRoot {
                                 GradText {
                                     required property int index
                                     readonly property var ws: bar.mine.find(w => w.index === index + 1)
-                                    raw: index + 1
+                                    raw: Theme.haunt === "ws" ? (index + 1 + Theme.hauntStep * 7) % 10 : index + 1
                                     font.family: Theme.font
                                     font.pixelSize: 13
                                     color: ws && ws.active ? Theme.c.bright : (ws && ws.occupied ? Theme.c.fg : Theme.c.dim)
@@ -377,7 +395,7 @@ ShellRoot {
                         id: cDate
                         Label {
                             id: dateLbl
-                            raw: Qt.formatDateTime(clock.date, Theme.vertical ? "dd.MM" : Theme.settings.date_format || "dd.MM.yyyy")
+                            raw: Theme.fmt(clock.date, Theme.vertical ? "dd.MM" : Theme.settings.date_format || "dd.MM.yyyy")
                             wide: true
                             // pfp + activity grid (ActivityPopup)
                             action: () => {
@@ -391,9 +409,9 @@ ShellRoot {
                         id: cDateTime
                         Label {
                             id: dtLbl
-                            raw: Qt.formatDateTime(clock.date, Theme.settings.date_format || "dd.MM.yyyy")
+                            raw: Theme.fmt(clock.date, Theme.settings.date_format || "dd.MM.yyyy")
                                 + (Theme.barStyle === "strip" ? "   |   " : "  ")
-                                + Qt.formatDateTime(clock.date, Theme.settings.clock_seconds ? "HH:mm:ss" : "HH:mm")
+                                + (Theme.haunt === "clock" ? Theme.hauntText : Theme.fmt(clock.date, Theme.settings.clock_seconds ? "HH:mm:ss" : "HH:mm"))
                             wide: true
                             action: () => {
                                 const p = dtLbl.mapToItem(null, dtLbl.width / 2, dtLbl.height / 2);
@@ -405,13 +423,31 @@ ShellRoot {
                         id: cClock
                         Label {
                             id: clockLbl
-                            raw: Qt.formatDateTime(clock.date, Theme.settings.clock_seconds && !Theme.vertical ? "HH:mm:ss" : "HH:mm")
+                            raw: Theme.haunt === "clock" ? Theme.hauntText
+                                : Theme.fmt(clock.date, Theme.settings.clock_seconds && !Theme.vertical ? "HH:mm:ss" : "HH:mm")
                             wide: true
                             // same popup as the date
                             action: () => {
                                 const p = clockLbl.mapToItem(null, clockLbl.width / 2, clockLbl.height / 2);
                                 actPopup.openAt(bar, Theme.vertical ? p.y : p.x);
                             }
+                        }
+                    }
+                    // a face that feels the machine: sleepy idle, sweating hot, dead at 100%; click it
+                    Component {
+                        id: cMood
+                        Label {
+                            id: moodLbl
+                            property bool poked: false
+                            raw: poked ? "(^o^)/"
+                                : SysInfo.cpu >= 97 ? "(x_x)"
+                                : SysInfo.temp >= 85 ? "(>_<;)"
+                                : SysInfo.cpu >= 70 ? "(O_O;)"
+                                : SysInfo.ramTotal && SysInfo.ramUsed / SysInfo.ramTotal > 0.9 ? "(@_@)"
+                                : SysInfo.cpu >= 30 ? "(o_o)"
+                                : SysInfo.cpu < 4 ? "(-_-)zz" : "(^_^)"
+                            action: () => { moodLbl.poked = true; pokeEnd.restart(); Theme.bump("pokes", 1, 15, "poke"); }
+                            Timer { id: pokeEnd; interval: 1500; onTriggered: moodLbl.poked = false }
                         }
                     }
                     Component { id: cCpu; Label { raw: "CPU " + SysInfo.cpu + "%"; action: () => Quickshell.execDetached(["foot", "--app-id", "saltator-btop", "btop"]) } }
@@ -533,7 +569,7 @@ ShellRoot {
                     Component {
                         id: cVol
                         Status {
-                            text: "VOL " + root.vol
+                            text: Theme.haunt === "vol" ? Theme.hauntText : "VOL " + root.vol
                             tab: "sound"
                             onWheel: d => {
                                 if (root.sink?.audio)
@@ -576,6 +612,9 @@ ShellRoot {
                     Item {
                         id: content
                         anchors.fill: parent
+                        // settings > Fun > upside down
+                        rotation: Theme.flipped ? 180 : 0
+                        Behavior on rotation { NumberAnimation { duration: 2200; easing.type: Easing.InOutBack } }
                         // side bar length its zones need
                         readonly property int need: leftBox.height + centerBox.height + rightBox.height + 60
                         // top / bottom bar: room for all three zones side by side

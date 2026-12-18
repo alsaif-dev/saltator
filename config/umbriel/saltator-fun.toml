@@ -1,0 +1,8 @@
+# saltator settings > Fun > upside down: `saltator flip` selects these screen effects for a while
+[effects.preset.saltator_flip]
+kind = "screen"
+shader = "effects/saltator-flip/flip.glsl"
+
+[effects.preset.saltator_unflip]
+kind = "screen"
+shader = "effects/saltator-flip/unflip.glsl"

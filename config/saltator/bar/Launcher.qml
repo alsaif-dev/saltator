@@ -117,7 +117,7 @@ PanelWindow {
         const out = [];
         if (mode === "calc" || (mode === "apps" && /[\d)]\s*[-+*/^%]\s*[\d(.]/.test(q))) {
             const v = calc(term);
-            if (v !== null) out.push({ kind: "calc", title: "= " + v, sub: term + "  ·  Enter copies", icon: "", run: () => Quickshell.execDetached(["wl-copy", v]) });
+            if (v !== null) out.push({ kind: "calc", title: "= " + v, sub: term + "  ·  Enter copies", icon: "", run: () => { Theme.achieve("calc"); Quickshell.execDetached(["wl-copy", v]); } });
             else if (mode === "calc") out.push({ kind: "calc", title: term ? "can't work that out" : "type some math", sub: "+ - * / ^ % ( )  sqrt sin cos log ln pi", icon: "", run: null });
         }
         if (mode === "cmd") {
@@ -221,6 +221,15 @@ PanelWindow {
                     onEscaped: Theme.open = ""
                     // arrows / tab / ctrl+j k move, enter runs
                     onKeyPressed: e => {
+                        // ↑↑↓↓←→←→BA: the secret part of settings > Fun
+                        if (Theme.konamiKey(e.key)) {
+                            field.clear();
+                            Theme.open = "";
+                            Theme.settingsPage = "fun";
+                            Theme.settingsOpen = true;
+                            e.accepted = true;
+                            return;
+                        }
                         const shift = !!(e.modifiers & Qt.ShiftModifier);
                         const ctrl = !!(e.modifiers & Qt.ControlModifier);
                         if (e.key === Qt.Key_Down || (e.key === Qt.Key_Tab && !shift) || (ctrl && (e.key === Qt.Key_J || e.key === Qt.Key_N))) {

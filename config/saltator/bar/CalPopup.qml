@@ -86,7 +86,7 @@ PanelWindow {
                             width: 230
                             anchors.verticalCenter: parent.verticalCenter
                             horizontalAlignment: Text.AlignHCenter
-                            raw: Qt.formatDate(win.day, "dddd dd.MM.yyyy").toUpperCase()
+                            raw: Theme.fmt(win.day, "dddd dd.MM.yyyy").toUpperCase()
                             font.family: Theme.font; font.pixelSize: 13; font.bold: true; color: Theme.c.bright
                         }
                         Block { text: ">"; pad: 6; onClicked: win.step(1) }
@@ -122,7 +122,7 @@ PanelWindow {
                             width: parent.width - 40 - 24 - 12
                             anchors.verticalCenter: parent.verticalCenter
                             elide: Text.ElideRight
-                            raw: (modelData.due ? Qt.formatDateTime(new Date(modelData.due), "HH:mm") + "  " : "") + modelData.text
+                            raw: (modelData.due ? Theme.fmt(new Date(modelData.due), "HH:mm") + "  " : "") + modelData.text
                             font.family: Theme.font; font.pixelSize: 13
                             font.strikeout: modelData.done
                             color: modelData.done ? Theme.c.dim : Theme.c.fg

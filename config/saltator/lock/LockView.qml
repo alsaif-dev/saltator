@@ -11,6 +11,9 @@ Item {
     readonly property var c: shell.c
     readonly property string font: "CozetteVector"
     readonly property bool seconds: !!shell.settings.clock_seconds
+    // settings.lang: auto ($LANG) | en | ru, same as the bar
+    readonly property bool ru: shell.settings.lang === "ru" || (shell.settings.lang !== "en" && /^ru/.test(Quickshell.env("LANG") || ""))
+    readonly property var loc: Qt.locale(ru ? "ru_RU" : "en_US")
     readonly property real blurStrength: (shell.settings.lock_blur_strength ?? 65) / 100
     readonly property var player: Mpris.players.values.find(p => p.isPlaying) ?? Mpris.players.values[0] ?? null
 
@@ -113,13 +116,13 @@ Item {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: Qt.formatDateTime(clock.date, view.seconds ? "HH:mm:ss" : "HH:mm")
+            text: clock.date.toLocaleString(view.loc, view.seconds ? "HH:mm:ss" : "HH:mm")
             font.family: view.font; font.pixelSize: 117; font.bold: true
             color: view.c.bright
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: Qt.formatDateTime(clock.date, "dddd, d MMMM").toUpperCase()
+            text: clock.date.toLocaleString(view.loc, "dddd, d MMMM").toUpperCase()
             font.family: view.font; font.pixelSize: 13; font.letterSpacing: 4
             color: view.c.fg
         }
@@ -151,10 +154,11 @@ Item {
                 Text {
                     visible: !view.shell.pw
                     anchors.centerIn: parent
-                    text: view.shell.preview ? "preview  ·  any key closes"
-                        : view.shell.status === "wrong" ? "wrong password" + (view.shell.fails > 1 ? "  ·  " + view.shell.fails + " tries" : "")
-                        : view.shell.status === "checking" ? "checking..."
-                        : view.shell.status || "type your password"
+                    text: view.shell.preview ? (view.ru ? "просмотр  ·  любая клавиша закроет" : "preview  ·  any key closes")
+                        : view.shell.status === "wrong" ? (view.ru ? "неверный пароль" : "wrong password") + (view.shell.fails > 1 ? "  ·  " + view.shell.fails + (view.ru ? " попыт." : " tries") : "")
+                        : view.shell.status === "checking" ? (view.ru ? "проверяю..." : "checking...")
+                        : view.shell.status === "pam error" && view.ru ? "ошибка pam"
+                        : view.shell.status || (view.ru ? "введите пароль" : "type your password")
                     font.family: view.font; font.pixelSize: 13
                     color: view.shell.status === "wrong" ? view.c.bg : view.c.dim
                 }
@@ -197,7 +201,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 28
         anchors.horizontalCenter: parent.horizontalCenter
-        text: "locked  ·  " + Quickshell.env("USER")
+        text: (view.ru ? "заблокировано  ·  " : "locked  ·  ") + Quickshell.env("USER")
         font.family: view.font; font.pixelSize: 13; font.letterSpacing: 3
         color: view.c.dim
     }

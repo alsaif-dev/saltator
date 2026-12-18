@@ -157,6 +157,11 @@ Scope {
         readonly property bool glitchZone: true   // glitch effect (GradText)
         WlrLayershell.layer: WlrLayer.Bottom
 
+        // where the cursor is, for the fun cursor trail (only while it's over the desktop: Wayland won't say more)
+        HoverHandler {
+            enabled: Theme.settings.fun_trail === true
+            onPointChanged: if (hovered) Theme.pointerAt(win.modelData.name, point.position.x, point.position.y)
+        }
         // bare wallpaper: right-click for the desktop menu (cards above take their own clicks)
         MouseArea {
             anchors.fill: parent
@@ -165,6 +170,13 @@ Scope {
                 if (m.button === Qt.RightButton) menu.popupAt(m.x, m.y);
                 else menu.visible = false;
             }
+        }
+
+        // settings > Fun > upside down: the whole desktop layer turns over
+        NumberAnimation { id: flipAnim; target: deskWin.contentItem; property: "rotation"; duration: 2200; easing.type: Easing.InOutBack }
+        Connections {
+            target: Theme
+            function onFlippedChanged() { flipAnim.to = Theme.flipped ? 180 : 0; flipAnim.restart(); }
         }
 
         Repeater {

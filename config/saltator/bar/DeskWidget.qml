@@ -28,7 +28,7 @@ Item {
     Loader {
         id: loader
         width: parent.width
-        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity })[dw.key] ?? null
+        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity, guestbook: cGuestbook })[dw.key] ?? null
     }
 
     // bordered card like the popups, with a spaced heading
@@ -148,7 +148,7 @@ Item {
                 ? Math.max(16, Math.min((availH - 24) / 1.2, (width - 2 * pad) / 3.6))
                 : 64
             GradText {
-                raw: Qt.formatDateTime(ctx.now, "HH:mm")
+                raw: Theme.fmt(ctx.now, "HH:mm")
                 font.family: Theme.font
                 // whole multiples of cozette's 13px grid stay crisp
                 font.pixelSize: Math.max(13, Math.round(clockCard.px / 13) * 13)
@@ -158,12 +158,12 @@ Item {
                     anchors.left: parent.right
                     anchors.leftMargin: 6
                     anchors.baseline: parent.baseline
-                    raw: Qt.formatDateTime(ctx.now, "ss")
+                    raw: Theme.fmt(ctx.now, "ss")
                     font.family: Theme.font; font.pixelSize: Math.max(13, Math.round(clockCard.px * 0.31 / 13) * 13); color: Theme.c.mid
                 }
             }
             GradText {
-                raw: Qt.formatDateTime(ctx.now, "dddd  dd MMMM yyyy").toUpperCase()
+                raw: Theme.fmt(ctx.now, "dddd  dd MMMM yyyy").toUpperCase()
                 font.family: Theme.font
                 font.pixelSize: 13
                 font.letterSpacing: 2
@@ -202,7 +202,7 @@ Item {
             // scroll to page months, click the title area to come back; click a day for its tasks/holidays
             property int offset: 0
             readonly property var page: new Date(ctx.now.getFullYear(), ctx.now.getMonth() + offset, 1)
-            title: Qt.formatDateTime(page, "MMMM yyyy").toUpperCase() + (offset ? "  ·  BACK" : "")
+            title: Theme.fmt(page, "MMMM yyyy").toUpperCase() + (offset ? "  ·  BACK" : "")
             clickable: true
             onClicked: offset = 0
             onWheel: d => offset += d > 0 ? -1 : 1
@@ -601,6 +601,80 @@ Item {
     }
     // ---- text: one line (wraps) of the user's own words, edited in the edit toolbar
 
+    // ---- guestbook: a sticky note anyone at the desk can scribble on (left-drag), kept as a png per card
+    Component {
+        id: cGuestbook
+        Card {
+            id: gb
+            title: "GUESTBOOK"
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            readonly property string file: Theme.home + "/.local/state/saltator/guestbook-" + (dw.inst.id || "1") + ".png"
+            Item {
+                width: parent.width
+                height: gb.availH > 0 ? gb.availH : 160
+                Rectangle { anchors.fill: parent; color: Theme.c.bg_alt; opacity: 0.6 }
+                Canvas {
+                    id: ink
+                    anchors.fill: parent
+                    property var last: null
+                    property var stroke: []
+                    property bool wipe: false
+                    property bool loaded: false
+                    Component.onCompleted: loadImage("file://" + gb.file)
+                    onImageLoaded: { loaded = true; requestPaint(); }
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        if (wipe) { ctx.clearRect(0, 0, width, height); wipe = false; }
+                        if (loaded) { ctx.drawImage("file://" + gb.file, 0, 0); unloadImage("file://" + gb.file); loaded = false; }
+                        ctx.strokeStyle = Theme.c.bright;
+                        ctx.lineWidth = 2;
+                        ctx.lineCap = "square";
+                        for (const seg of stroke) {
+                            ctx.beginPath();
+                            ctx.moveTo(seg[0], seg[1]);
+                            ctx.lineTo(seg[2], seg[3]);
+                            ctx.stroke();
+                        }
+                        stroke = [];
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !dw.editing
+                        cursorShape: Qt.CrossCursor
+                        preventStealing: true
+                        onPressed: m => ink.last = [m.x, m.y]
+                        onPositionChanged: m => {
+                            if (!ink.last) return;
+                            ink.stroke = ink.stroke.concat([[ink.last[0], ink.last[1], m.x, m.y]]);
+                            ink.last = [m.x, m.y];
+                            ink.requestPaint();
+                        }
+                        onReleased: { ink.last = null; saveLater.restart(); Theme.achieve("guestbook"); }
+                    }
+                    Timer { id: saveLater; interval: 600; onTriggered: ink.save(gb.file) }
+                }
+                GradText {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 4
+                    raw: "clear"
+                    font.family: Theme.font; font.pixelSize: 13
+                    color: Theme.c.dim
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        enabled: !dw.editing
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { ink.wipe = true; ink.requestPaint(); saveLater.restart(); }
+                    }
+                }
+            }
+        }
+    }
+
     // ---- activity: the date popup's pfp + year grid as a card; cells shrink to the card's width
     Component {
         id: cActivity
@@ -652,7 +726,7 @@ Item {
                     const c = weeks[w][0];
                     if (!c) continue;
                     const m = Number(c.d.slice(5, 7));
-                    if (m !== prev && w - lastCol >= minCols) { out.push({ col: w, name: Qt.locale("en_US").monthName(m - 1, Locale.ShortFormat) }); lastCol = w; }
+                    if (m !== prev && w - lastCol >= minCols) { out.push({ col: w, name: Theme.loc.monthName(m - 1, Locale.ShortFormat) }); lastCol = w; }
                     prev = m;
                 }
                 return out;
@@ -763,7 +837,7 @@ Item {
                                     onContainsMouseChanged: {
                                         if (containsMouse && parent.modelData)
                                             act.hover = act.amount(parent.modelData.n) + " on "
-                                                + Qt.formatDate(new Date(parent.modelData.d + "T12:00:00"), "ddd d MMM yyyy");
+                                                + Theme.fmt(new Date(parent.modelData.d + "T12:00:00"), "ddd d MMM yyyy");
                                         else if (!containsMouse) act.hover = "";
                                     }
                                 }

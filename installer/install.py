@@ -4,6 +4,7 @@
   python3 installer/install.py              interactive
   python3 installer/install.py --install    no TUI, install with the defaults
   python3 installer/install.py --uninstall  no TUI, uninstall
+  add --ru or --en to pick the language (default: from $LANG; L switches it in the TUI)
 """
 import os
 import re
@@ -19,6 +20,29 @@ import tty
 import urllib.parse
 import urllib.request
 import json
+
+# ---------------------------------------------------------------- language
+# Russian from lang_ru.py (next to this file); English is the text in the code
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import lang_ru
+    _RU_PATTERNS = [(re.compile(a, re.S), b) for a, b in lang_ru.PATTERNS]
+except Exception:
+    lang_ru = None
+LANG = "ru" if lang_ru and "--en" not in sys.argv and ("--ru" in sys.argv or os.environ.get("LANG", "").startswith("ru")) else "en"
+
+
+def T(s):
+    """s in the installer's language"""
+    if LANG != "ru" or not s:
+        return s
+    hit = lang_ru.EXACT.get(s)
+    if hit is not None:
+        return hit
+    for rx, rep in _RU_PATTERNS:
+        if rx.search(s):
+            return rx.sub(rep, s)
+    return s
 
 HOME = os.path.expanduser("~")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -378,7 +402,7 @@ class App:
                 "generated: 6 original pictures made on your machine.",
                 "classics: 16 public-domain paintings and NASA photos (Hokusai,",
                 "Van Gogh, Friedrich, Earthrise, Webb...), downloaded from Wikimedia",
-                "Commons with a credits file. All go to ~/Pictures/Wallpapers/saltator.")),
+                "Commons with a credits file. All go to ~/Pictures/Wallpapers.")),
             Opt("font", "font", ["install", "skip"], 0, desc=(
                 "Cozette, the bitmap-style font the whole shell is set in.",
                 "Downloaded from its GitHub release into ~/.local/share/fonts.")),
@@ -459,10 +483,11 @@ class App:
                 state = "ok" if not miss else str(len(miss))
             else:
                 state = {"saltator's": "ours", "keep mine": "mine", "generated": "gen", "classics": "art", "include": "yes",
-                         "install": "yes", "skip": "no"}.get(o.choices[o.value], o.choices[o.value])
-            rows.append((f"{i + 1:02d} {o.label}", state, i))
+                         "install": "yes", "skip": "no", "fish + configs": "fish",
+                         "configs only": "configs"}.get(o.choices[o.value], o.choices[o.value])
+            rows.append((f"{i + 1:02d} {T(o.label)}", T(state), i))
         rows.append(("", "", None))
-        rows.append(("→  go", "", len(self.opts)))
+        rows.append((T("→  go"), "", len(self.opts)))
         out = []
         for name, state, idx in rows:
             if idx is None:
@@ -484,16 +509,16 @@ class App:
         out = []
         if self.focus < len(self.opts):
             o = self.opts[self.focus]
-            out += [fg(BRIGHT) + BOLD + spaced(o.label.upper()) + R, ""]
-            out += [fg(DIM) + clip(d, w) + R for d in o.desc]
+            out += [fg(BRIGHT) + BOLD + spaced(T(o.label).upper()) + R, ""]
+            out += [fg(DIM) + clip(d, w) + R for d in T("\n".join(o.desc)).split("\n")]
             out.append("")
             if o.key == "packages":
                 out += self.pkg_grid(w)
             else:
-                out.append("".join(self.block(c, j == o.value) + " " for j, c in enumerate(o.choices)))
-                out += ["", fg(FAINT) + "←→ change   ↑↓ step   enter next" + R]
+                out.append("".join(self.block(T(c), j == o.value) + " " for j, c in enumerate(o.choices)))
+                out += ["", fg(FAINT) + T("←→ change   ↑↓ step   enter next") + R]
         else:
-            out += [fg(BRIGHT) + BOLD + spaced("READY") + R, ""]
+            out += [fg(BRIGHT) + BOLD + spaced(T("READY")) + R, ""]
             plan = [("packages", f"{len(self.wanted())} needed, {len(self.missing())} to install"),
                     ("compositor", self.opt("compositor").choices[self.opt("compositor").value]
                      + ("" if self.on("config") else ", your config kept")),
@@ -505,16 +530,16 @@ class App:
                                   "yours"][self.opt("terminal").value]),
                     ("extras", "yes" if self.on("extras") else "no")]
             for k, v in plan:
-                out.append(fg(DIM) + k.ljust(12) + R + fg(FG) + v + R)
+                out.append(fg(DIM) + T(k).ljust(12) + R + fg(FG) + T(v) + R)
             out.append("")
-            out.append(fg(DIM) + "system".ljust(12) + R + fg(FG) + clip(self.info.get("OS", "?"), w - 12) + R)
+            out.append(fg(DIM) + T("system").ljust(12) + R + fg(FG) + clip(self.info.get("OS", "?"), w - 12) + R)
             out.append(fg(DIM) + "".ljust(12) + R + fg(FG) + clip(self.info.get("CPU", "?"), w - 12) + R)
             out.append(fg(DIM) + "".ljust(12) + R + fg(FG) + clip(self.info.get("GPU", "?"), w - 12) + R)
-            out.append(fg(DIM) + "backups".ljust(12) + R + fg(FG) + "~/.local/share/saltator/backups" + R)
+            out.append(fg(DIM) + T("backups").ljust(12) + R + fg(FG) + "~/.local/share/saltator/backups" + R)
             out.append("")
-            out.append("".join(self.block(b, j == self.button, warn=(b == "uninstall")) + " "
+            out.append("".join(self.block(T(b), j == self.button, warn=(b == "uninstall")) + " "
                                for j, b in enumerate(self.buttons())))
-            out += ["", fg(FAINT) + "←→ pick   enter run" + R]
+            out += ["", fg(FAINT) + T("←→ pick   enter run") + R]
         return out
 
     def pkg_grid(self, w):
@@ -522,7 +547,7 @@ class App:
         have = sum(1 for p in pk if self.have(p[0]))
         cells = 24
         filled = round(cells * have / max(1, len(pk)))
-        out = [fg(FG) + "█" * filled + R + fg(FAINT) + "░" * (cells - filled) + R + fg(DIM) + f"  {have}/{len(pk)} installed" + R, ""]
+        out = [fg(FG) + "█" * filled + R + fg(FAINT) + "░" * (cells - filled) + R + fg(DIM) + T(f"  {have}/{len(pk)} installed") + R, ""]
         colw = 22
         ncol = max(1, w // colw)
         nrow = -(-len(pk) // ncol)
@@ -536,7 +561,8 @@ class App:
                     tag = "" if (pkg_name(name) or name) in self.repo else "*"
                     line += (fg(DIM) + "· " if ok else fg(BRIGHT) + BOLD + "+ ") + clip(name + tag, colw - 3).ljust(colw - 2) + R
             out.append(line)
-        out += ["", fg(FAINT) + "+ to install   * " + ("built / downloaded" if NATIVE else "from the AUR") + R]
+        out += ["", fg(FAINT) + ("+ поставить   * " if LANG == "ru" else "+ to install   * ")
+                + T("built / downloaded" if NATIVE else "from the AUR") + R]
         return out
 
     def render(self):
@@ -546,8 +572,8 @@ class App:
         pw = W - side - 5
         pane = self.pane(pw)
         H = max(len(pane) + 2, 22)
-        bar_l = bg(FG) + fg(BG) + BOLD + " saltator " + R + fg(FG) + f"  v{self.ver}" + R + fg(DIM) + "  installer" + R
-        state = ("installed v" + self.inst_ver) if self.inst_ver else "not installed"
+        bar_l = bg(FG) + fg(BG) + BOLD + " saltator " + R + fg(FG) + f"  v{self.ver}" + R + fg(DIM) + "  " + T("installer") + R
+        state = T(("installed v" + self.inst_ver) if self.inst_ver else "not installed")
         bar_r = fg(DIM) + self.url + "   " + R + fg(FG) + state + " " + R
         top = bar_l + " " * max(1, W - vlen(bar_l) - vlen(bar_r)) + bar_r
         lines = [top, fg(FAINT) + "┌" + "─" * side + "┬" + "─" * (W - side - 3) + "┐" + R]
@@ -556,7 +582,7 @@ class App:
             p = pane[i - 1] if 0 < i <= len(pane) else ""
             lines.append(fg(FAINT) + "│" + R + pad(sb[i], side) + fg(FAINT) + "│ " + R + pad(p, pw) + fg(FAINT) + " │" + R)
         lines.append(fg(FAINT) + "└" + "─" * side + "┴" + "─" * (W - side - 3) + "┘" + R)
-        hint = fg(DIM) + "↑↓ step   ←→ change   tab go   q quit" + R
+        hint = fg(DIM) + T("↑↓ step   ←→ change   tab go   L русский   q quit") + R
         if self.message:
             hint = fg(WARN) + self.message + R
         lines.append(" " + hint)
@@ -570,8 +596,12 @@ class App:
     def key(self, k):
         n = len(self.opts)
         self.message = ""
-        if k in ("q", "\x1b", "\x03"):
+        if k in ("q", "й", "\x1b", "\x03"):
             return "exit"
+        if k in ("L", "д", "Д") and lang_ru:   # (lowercase l is "right"; д is L on a Russian layout)
+            global LANG
+            LANG = "en" if LANG == "ru" else "ru"
+            return None
         if k in ("UP", "k"):
             self.focus = max(0, self.focus - 1)
         elif k in ("DOWN", "j"):
@@ -625,11 +655,11 @@ class Screen:
 
 # ---------------------------------------------------------------- actions
 def say(msg, c=A):
-    print(fg(c) + BOLD + "==> " + R + fg(TEXT) + BOLD + msg + R, flush=True)
+    print(fg(c) + BOLD + "==> " + R + fg(TEXT) + BOLD + T(msg) + R, flush=True)
 
 
 def note(msg, c=DIM):
-    print("    " + fg(c) + msg + R, flush=True)
+    print("    " + fg(c) + T(msg) + R, flush=True)
 
 
 def sh(cmd, check=False, **kw):
@@ -1010,6 +1040,17 @@ def install_files(app, clean):
     with open(f"{dst}/.version", "w") as f:
         f.write(f"{app.ver} {app.hash}\n")
     note("~/.config/saltator")
+    # the shell speaks the installer's language (settings > About > Language changes it later)
+    sp = f"{dst}/settings.json"
+    try:
+        st = json.load(open(sp)) if os.path.exists(sp) else {}
+        if LANG == "ru" and st.get("lang") in (None, "auto"):
+            st["lang"] = "ru"
+            with open(sp, "w") as f:
+                f.write(json.dumps(st, indent=2) + "\n")
+            note("shell language: Russian")
+    except (OSError, ValueError):
+        pass
     os.makedirs(BIN, exist_ok=True)
     for b in ("saltator", "saltator-hypr"):
         shutil.copy2(f"{REPO}/bin/{b}", f"{BIN}/{b}")
@@ -1052,6 +1093,9 @@ def install_compositors(app):
         os.makedirs(u, exist_ok=True)
         shutil.copy2(f"{REPO}/config/umbriel/config.saltator.toml", f"{u}/config.saltator.toml")
         umbriel_workspace_syntax(f"{u}/config.saltator.toml")
+        # settings > Fun > upside down: screen effects the config includes
+        shutil.copy2(f"{REPO}/config/umbriel/saltator-fun.toml", f"{u}/saltator-fun.toml")
+        copy_tree(f"{REPO}/config/umbriel/effects/saltator-flip", f"{u}/effects/saltator-flip")
         if replace:
             cur = f"{u}/config.toml"
             if os.path.exists(cur) and not os.path.exists(f"{u}/config.pre-saltator.toml") \
@@ -1397,9 +1441,10 @@ def do_uninstall(app, keep_settings=True):
         note("Umbriel: your old config.toml is back")
     elif os.path.exists(f"{u}/config.toml") and '"saltator session"' in open(f"{u}/config.toml").read():
         os.remove(f"{u}/config.toml")   # there was none before saltator
-    for f in ("config.saltator.toml", "saltator-colors.toml"):
+    for f in ("config.saltator.toml", "saltator-colors.toml", "saltator-fun.toml"):
         if os.path.exists(f"{u}/{f}"):
             os.remove(f"{u}/{f}")
+    shutil.rmtree(f"{u}/effects/saltator-flip", ignore_errors=True)
     h = f"{CONF}/hypr"
     if os.path.exists(f"{h}/.saltator"):
         shutil.rmtree(h)
@@ -1437,7 +1482,7 @@ def do_uninstall(app, keep_settings=True):
 
 def pause():
     print()
-    print(fg(DIM) + "    press Enter to go back" + R, end="", flush=True)
+    print(fg(DIM) + "    " + T("press Enter to go back") + R, end="", flush=True)
     try:
         input()
     except EOFError:
@@ -1445,16 +1490,16 @@ def pause():
 
 
 def confirm(question):
-    print(fg(B) + BOLD + "==> " + R + question + fg(DIM) + " [y/N] " + R, end="", flush=True)
+    print(fg(B) + BOLD + "==> " + R + T(question) + fg(DIM) + (" [д/Н] " if LANG == "ru" else " [y/N] ") + R, end="", flush=True)
     try:
-        return input().strip().lower() in ("y", "yes")
+        return input().strip().lower() in ("y", "yes", "д", "да")
     except EOFError:
         return False
 
 
 def act(app, what):
     print("\033[2J\033[H", end="")
-    print(bg(FG) + fg(BG) + BOLD + " saltator " + R + fg(DIM) + f"  {what}" + R + "\n")
+    print(bg(FG) + fg(BG) + BOLD + " saltator " + R + fg(DIM) + f"  {T(what)}" + R + "\n")
     try:
         if what in ("install", "update"):
             if do_install(app):
@@ -1469,7 +1514,7 @@ def act(app, what):
     except (SystemExit, Exception) as e:
         print(fg(RED) + f"\n    {e}" + R)
     except KeyboardInterrupt:
-        print(fg(RED) + "\n    stopped" + R)
+        print(fg(RED) + "\n    " + T("stopped") + R)
     pause()
 
 

@@ -47,6 +47,14 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
   add your own shortcuts, and set pointer speed, acceleration, scrolling, key repeat and layouts.
   Umbriel only; your changes survive saltator updates.
 - **Game mode** (`Super+Shift+G`): every key goes to the game except media keys.
+- **Languages**: English and Russian (Settings → About → Language, or automatically from `$LANG`).
+  The installer speaks both too: `L` switches, or start it with `--ru` / `--en`.
+- **Fun** (Settings → Fun): glitching, haunted (the clock runs backwards, volume hits 666) or uwu / l33t /
+  backwards bar text, a mood face widget, a daily upside-down half minute (every screen turns over, apps
+  too: `saltator flip`), an "Activate Linux" watermark, desktop snow, rain with puddles and lightning (or
+  only when wttr.in says so), seasons (petals, fireflies, leaves, Halloween bats, New Year fireworks), a
+  bouncing logo, a cursor trail, a guestbook card, screensavers (pipes, stars, matrix), fake kernel panic /
+  blue screen / endless update (`saltator panic`), achievements, and a konami-code secret.
 - **Login screen**: an SDDM theme that follows your wallpaper and colors.
 - **Cursor**: [Catppuccin](https://github.com/catppuccin/cursors)'s Frappé cursors; every theme change
   picks the one nearest your colors.

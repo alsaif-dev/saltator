@@ -24,6 +24,8 @@
 #   saltator qr                         read a QR code from a screen area -> clipboard
 #   saltator restart                    restart the shell (bar + desktop widgets), Mod+Shift+R
 #   saltator widgets                    toggle desktop widget edit mode (drag / resize / add cards)
+#   saltator panic                      fake kernel panic on every screen (settings > Fun), any key ends it
+#   saltator flip [seconds]             every screen upside down, apps too, for 30 s (Umbriel)
 #   saltator rec [area|full]            start/stop screen recording with desktop audio (~/Videos/Recordings)
 #   saltator rec gif FILE               GIF of a recording, copied as a file
 #   saltator capture                    capture bar: screenshot / record, area or full screen
@@ -442,6 +444,16 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
     panel) if [[ -n ${2:-} ]]; then quickshell ipc -p "$BARQML" call saltator panelTab "$2"; else quickshell ipc -p "$BARQML" call saltator panel; fi ;;
     settings) quickshell ipc -p "$BARQML" call saltator settings ;;
     widgets) quickshell ipc -p "$BARQML" call saltator widgets ;;
+    panic) quickshell ipc -p "$BARQML" call saltator panic ;;
+    flip)
+        # every screen upside down (apps too) for ${2:-30}s and back: Umbriel screen effects from saltator-fun.toml
+        command -v umbriel >/dev/null && [ -z "$HYPRLAND_INSTANCE_SIGNATURE" ] || exit 1
+        outs=$(umbriel outputs --json | jq -r '.[] | select(.enabled != false) | .name')
+        for o in $outs; do umbriel msg effect-screen-set saltator_flip --output "$o" >/dev/null; done
+        sleep "${2:-30}"
+        for o in $outs; do umbriel msg effect-screen-set saltator_unflip --output "$o" >/dev/null; done
+        sleep 2.6
+        for o in $outs; do umbriel msg effect-screen-reset "$o" >/dev/null; done ;;
     notifs) quickshell ipc -p "$BARQML" call saltator notifs ;;
     timer) quickshell ipc -p "$BARQML" call saltator timer ;;
     batteries) quickshell ipc -p "$BARQML" call saltator batteries ;;

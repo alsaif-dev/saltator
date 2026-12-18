@@ -15,8 +15,9 @@ Singleton {
     property int battery: -1     // % or -1 without a battery
     property bool charging: false
     property string uptime: ""
+    property real upSec: 0       // seconds since boot (achievements)
 
-    readonly property bool active: ["cpu", "ram", "temp", "battery", "uptime"].some(k => Theme.widget(k)) || Theme.desk("stats")
+    readonly property bool active: ["cpu", "ram", "temp", "battery", "uptime", "mood"].some(k => Theme.widget(k)) || Theme.desk("stats")
 
     property var lastCpu: [0, 0]
 
@@ -52,6 +53,7 @@ Singleton {
                         const s = parseFloat(f[0]);
                         const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
                         sys.uptime = (d ? d + "d " : "") + h + "h " + m + "m";
+                        sys.upSec = s;
                     }
                 }
                 sys.battery = bat;
