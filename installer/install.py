@@ -1070,6 +1070,19 @@ def do_install(app, clean=False):
     elif os.environ.get("WAYLAND_DISPLAY"):
         note("in a running session: `saltator on` switches to it now (or log out and back in)")
     note(f"log in to {comp}: saltator starts with it.  Keys: Super+R launcher, Super+S panel, Super+, settings")
+    return True
+
+
+def offer_reboot():
+    """after an install: new groups, services and the login session only take effect after a reboot"""
+    print()
+    if not confirm("Reboot now? Groups, services and the login session take effect after it"):
+        note("ok, reboot when you're ready")
+        return
+    for cmd in (["loginctl", "reboot"], ["systemctl", "reboot"], ["sudo", "reboot"]):
+        if shutil.which(cmd[0]) and sh(cmd, stderr=subprocess.DEVNULL):
+            return
+    note("couldn't reboot from here: run `sudo reboot`", B)
 
 
 def stop_shell():
@@ -1148,10 +1161,12 @@ def act(app, what):
     print(bg(FG) + fg(BG) + BOLD + " saltator " + R + fg(DIM) + f"  {what}" + R + "\n")
     try:
         if what in ("install", "update"):
-            do_install(app)
+            if do_install(app):
+                offer_reboot()
         elif what == "reinstall":
             if confirm("Reinstall: wipe ~/.config/saltator (settings.json is kept) and install again?"):
-                do_install(app, clean=True)
+                if do_install(app, clean=True):
+                    offer_reboot()
         elif what == "uninstall":
             if confirm("Remove saltator (configs, commands, login theme) and put your old configs back?"):
                 do_uninstall(app)
@@ -1196,7 +1211,8 @@ def main():
     if os.geteuid() == 0:
         sys.exit("saltator installer: run it as your user, it asks for sudo when it needs it")
     if "--install" in sys.argv:
-        do_install(App())
+        if do_install(App()) and sys.stdin.isatty():
+            offer_reboot()
     elif "--uninstall" in sys.argv:
         do_uninstall(App())
     elif "--help" in sys.argv or "-h" in sys.argv:
