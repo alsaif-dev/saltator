@@ -111,8 +111,9 @@ MARK = [
 ]
 
 
-# the saltator logo (docs/logo.png), pixel for pixel; the black outline is drawn in DIM so it shows on
-# a dark terminal. needs LOGO_ROWS rows of sidebar, else the small MARK above is drawn
+# the saltator logo (docs/logo.png), pixel for pixel, except its black: a terminal background is close
+# to black (and foot with alpha draws 0,0,0 as the background), so black is drawn in FAINT, the frame's own
+# dark brown. needs LOGO_ROWS rows of sidebar, else the small MARK above is drawn
 LOGO_PAL = {'a': '000000', 'b': '031722', 'c': '212121', 'd': 'd74e3f', 'e': 'f88500', 'f': 'fdf8f7'}
 LOGO = [
     ".....aaaaaaaa......",
@@ -146,7 +147,7 @@ LOGO = [
     ".........aaaa......",
     "...................",
 ]
-LOGO_PAL = {k: (DIM if v == "000000" else tuple(int(v[i:i + 2], 16) for i in (0, 2, 4))) for k, v in LOGO_PAL.items()}
+LOGO_PAL = {k: (FAINT if v == "000000" else tuple(int(v[i:i + 2], 16) for i in (0, 2, 4))) for k, v in LOGO_PAL.items()}
 LOGO_ROWS = len(LOGO) // 2
 
 
