@@ -1452,7 +1452,7 @@ FloatingWindow {
                             title: "Haunted bar"; desc: "every few minutes something in the bar misbehaves for a few seconds: the clock runs backwards, the volume climbs to 666, workspaces shuffle"
                             tags: "haunt ghost spooky clock volume 666"
                             Toggle { key: "fun_haunt"; fallback: false }
-                            Block { text: "try it"; onClicked: Theme.startHaunt(["clock", "vol", "ws"][Math.floor(Math.random() * 3)]) }
+                            Block { text: "try it"; onClicked: Theme.tryHaunt() }
                         }
                         SettingRow {
                             title: "Mood face"; desc: "a bar widget: a little face that reacts to CPU, RAM and heat. click it"

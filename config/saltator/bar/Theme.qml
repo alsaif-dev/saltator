@@ -476,6 +476,9 @@ Singleton {
             theme.startHaunt(["clock", "vol", "ws"][Math.floor(Math.random() * 3)]);
         }
     }
+    // "try it": the three in turn, so a few presses show all of them
+    property int hauntNext: 0
+    function tryHaunt() { startHaunt(["clock", "vol", "ws"][hauntNext]); hauntNext = (hauntNext + 1) % 3; }
     function startHaunt(kind) { haunt = kind; hauntStep = 0; hauntTick.restart(); achieve("haunted"); }
     Timer {
         id: hauntTick
