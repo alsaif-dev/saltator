@@ -32,6 +32,12 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 - **Screenshots and recording**: area / screen / editor with arrows, text, pixelate, stickers; QR and
   text (OCR) from the screen; recordings with desktop audio, GIF export.
 - **Notifications**: popups, history, do not disturb. The shell is the notification server.
+- **Batteries**: the bar's battery widget covers the laptop and every wireless mouse, keyboard, gamepad
+  or headset that reports a battery (UPower and Bluetooth); click it for each device's level. Also a
+  desktop card.
+- **Settings** (`Super+,`): change any keybind by pressing the new keys (KDE-style, conflicts are caught),
+  add your own shortcuts, and set pointer speed, acceleration, scrolling, key repeat and layouts.
+  Umbriel only; your changes survive saltator updates.
 - **Game mode** (`Super+Shift+G`): every key goes to the game except media keys.
 - **Login screen**: an SDDM theme that follows your wallpaper and colors.
 - **Cursor**: [Catppuccin](https://github.com/catppuccin/cursors)'s Frappé cursors; every theme change

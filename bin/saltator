@@ -11,6 +11,7 @@
 #                                  toggle the wallpaper picker / control panel (sound screen wifi bt tools) / settings
 #   saltator notifs | dnd | clear       notification center / do not disturb / clear history
 #   saltator timer | cal [YYYY-MM-DD]   timers & reminders / calendar day (tasks, holidays)
+#   saltator batteries                  every device with a battery (bar battery popup)
 #   saltator remind <when> [text]       e.g. `saltator remind 25m tea`, `saltator remind 18:30 call mom`, `saltator remind "tmr 9" gym`
 #   saltator clip                       clipboard history picker
 #   saltator game [on|off]              gaming mode: shortcuts off except Mod+Shift+G + media keys
@@ -442,6 +443,7 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
     widgets) quickshell ipc -p "$BARQML" call saltator widgets ;;
     notifs) quickshell ipc -p "$BARQML" call saltator notifs ;;
     timer) quickshell ipc -p "$BARQML" call saltator timer ;;
+    batteries) quickshell ipc -p "$BARQML" call saltator batteries ;;
     cal) quickshell ipc -p "$BARQML" call saltator cal "${2:-}" ;;
     remind) [[ -n ${2:-} ]] || { echo "saltator remind <when> [text]"; exit 1; }; quickshell ipc -p "$BARQML" call saltator remind "$2" "${*:3}" ;;
     dnd) quickshell ipc -p "$BARQML" call saltator dnd ;;

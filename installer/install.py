@@ -129,6 +129,7 @@ PACKAGES = [
     ("foot", "core", "terminal"),
     ("btop", "core", "system monitor"),
     ("networkmanager", "core", "wifi panel"),
+    ("upower", "core", "battery widget: laptop, mouse, keyboard, gamepad..."),
     ("wireplumber", "core", "volume"),
     ("libpulse", "core", "sound devices, alarm sound"),
     ("playerctl", "core", "media keys"),
@@ -975,6 +976,10 @@ def install_compositors(app):
             note("Umbriel: ~/.config/umbriel/config.toml")
         else:
             note("Umbriel: kept your config.toml; saltator's is config.saltator.toml (autostart `saltator session`)")
+        # keybinds / mouse / keyboard changed in saltator's settings survive the fresh config
+        if os.path.exists(f"{CONF}/saltator/keys.json"):
+            sh(["python3", "-I", f"{CONF}/saltator/binds.py", "apply"])
+            note("your keybind and mouse changes from settings are back")
     if comp in (1, 2):
         h = f"{CONF}/hypr"
         if replace:

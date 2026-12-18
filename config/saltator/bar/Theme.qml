@@ -84,7 +84,7 @@ Singleton {
         { key: "ram", name: "RAM", desc: "memory used" },
         { key: "temp", name: "Temp", desc: "CPU temperature, bold when hot" },
         { key: "disk", name: "Disk", desc: "how full / is" },
-        { key: "battery", name: "Battery", desc: "charge, + while charging" },
+        { key: "battery", name: "Battery", desc: "laptop, mouse, keyboard, gamepad... click for every device" },
         { key: "uptime", name: "Uptime", desc: "time since boot" },
         { key: "tray", name: "Tray", desc: "app icons; right click for menus" },
         { key: "notifs", name: "Notifications", desc: "count, click for the center" },
@@ -104,6 +104,7 @@ Singleton {
         { key: "cava", cat: "media", w: 300, h: 162, name: "Visualizer", desc: "blocky cava bars" },
         { key: "cava", cat: "media", w: 300, h: 162, name: "Bare visualizer", desc: "just the bars, no card behind them", preset: { frame: false } },
         { key: "stats", cat: "system", w: 300, name: "System", desc: "cpu ram temp disk meters" },
+        { key: "batteries", cat: "system", w: 300, name: "Batteries", desc: "every device with a battery" },
         { key: "activity", cat: "system", w: 580, minW: 580, minH: 200, name: "Activity", desc: "pfp + a year of PC time or github" },
     ]
     readonly property var deskCats: [
@@ -329,6 +330,7 @@ Singleton {
     }
     property string panelTab: "sound"  // ControlPanel category
     property string calDate: ""        // CalPopup day (YYYY-MM-DD)
+    property string batteryReq: ""     // "OUTPUT|time": `saltator batteries` toggles the battery popup there
     property string activityOn: ""  // output whose date/activity popup should open (IPC)
     property string barMenuOn: ""   // output whose bar menu should open (IPC); reset after use
     property string output: ""

@@ -28,7 +28,7 @@ Item {
     Loader {
         id: loader
         width: parent.width
-        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity })[dw.key] ?? null
+        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity })[dw.key] ?? null
     }
 
     // bordered card like the popups, with a spaced heading
@@ -313,6 +313,64 @@ Item {
         }
     }
     // ---- system meters
+
+    // ---- every battery (Batteries.qml): name + percent over a meter per device
+    Component {
+        id: cBatteries
+        Card {
+            id: batCard
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            title: "BATTERIES"
+            readonly property var devs: Batteries.devices
+            GradText {
+                visible: batCard.devs.length === 0
+                width: parent.width
+                wrapMode: Text.WordWrap
+                raw: "nothing with a battery right now"
+                font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
+            }
+            Repeater {
+                model: batCard.devs
+                Column {
+                    id: bdev
+                    required property var modelData
+                    readonly property bool low: modelData.pct <= 15 && !modelData.charging
+                    width: parent.width
+                    spacing: 3
+                    Item {
+                        width: parent.width
+                        height: 16
+                        GradText {
+                            anchors.left: parent.left
+                            anchors.right: bpct.left
+                            anchors.rightMargin: 8
+                            elide: Text.ElideRight
+                            raw: bdev.modelData.kind + "  " + bdev.modelData.name
+                            font.family: Theme.font; font.pixelSize: 13
+                            color: bdev.low ? Theme.c.bright : Theme.c.fg
+                        }
+                        GradText {
+                            id: bpct
+                            anchors.right: parent.right
+                            raw: bdev.modelData.pct + "%" + (bdev.modelData.charging ? "+" : "")
+                            font.family: Theme.font; font.pixelSize: 13; font.bold: bdev.low
+                            color: Theme.c.bright
+                        }
+                    }
+                    Meter {
+                        width: parent.width
+                        height: 7
+                        cells: 16
+                        value: bdev.modelData.pct / 100
+                        enabled: false
+                    }
+                }
+            }
+        }
+    }
 
     Component {
         id: cMedia

@@ -40,6 +40,8 @@ ShellRoot {
         // jump straight to a panel tab: sound screen wifi bt tools
         // timers / calendar popups (desktop clock + calendar clicks); `saltator remind 25m tea`
         function timer(): void { Theme.toggle("timer", root.focusedOutput); }
+        // every device with a battery (same popup as the bar's battery widget)
+        function batteries(): void { Theme.batteryReq = root.focusedOutput + "|" + Date.now(); }
         function cal(date: string): void {
             Theme.calDate = date || Agenda.iso(new Date());
             Theme.output = root.focusedOutput;
@@ -184,6 +186,7 @@ ShellRoot {
 
             ControlPanel { modelData: scope.modelData; barWidth: scope.barWidth }
             ActivityPopup { id: actPopup; modelData: scope.modelData }
+            BatteryPopup { id: batPopup; modelData: scope.modelData }
             // launcher + picker hold lots of icons/thumbnails: built only while open on this output, freed on close
             LazyLoader {
                 active: Theme.open === "wall" && Theme.output === scope.modelData.name
@@ -226,7 +229,8 @@ ShellRoot {
                     margins.left: Theme.barGap
                     margins.right: Theme.barGap
                     // side bar: at least as long as its widgets need
-                    implicitWidth: Theme.vertical ? Theme.barThick : scope.barWidth
+                    implicitWidth: Theme.vertical ? Theme.barThick
+                        : Math.min(scope.modelData.width - 2 * Theme.barGap, Math.max(scope.barWidth, content.needH))
                     implicitHeight: Theme.vertical
                         ? Math.min(scope.modelData.height - 2 * Theme.barGap, Math.max(scope.barLength, content.need))
                         : Theme.barThick
@@ -278,8 +282,10 @@ ShellRoot {
                     readonly property bool pills: Theme.barStyle === "pills"
                     // room the media title may take: what's left of the left zone (up to the center zone, which
                     // itself is held off the right zone) after the workspace numbers
-                    readonly property int mediaRoom: Math.max(60, Math.min((content.width - centerRow.width) / 2,
-                        rightRow.x - centerRow.width - centerRow.gap) - centerRow.gap - content.edge - count * 19 - 30)
+                    // (from the configured length, not the actual one: the bar grows for its zones, and a long title
+                    // mustn't keep stretching it)
+                    readonly property int mediaRoom: Math.max(60, Math.min((scope.barWidth - centerRow.width) / 2,
+                        scope.barWidth - rightRow.width - content.edge - centerRow.width - centerRow.gap) - centerRow.gap - content.edge - count * 19 - 30)
 
                     // control panel on a given tab; same tab again closes it
                     function panelTab(tab) {
@@ -294,7 +300,7 @@ ShellRoot {
                     // widgets with nothing to show drop out of their zone (no empty gap)
                     function shown(key) {
                         if (key === "media") return Theme.settings.show_media !== false && root.player !== null && !!root.player.trackTitle;
-                        if (key === "battery") return SysInfo.battery >= 0;
+                        if (key === "battery") return Batteries.devices.length > 0;
                         return true;
                     }
                     function widget(key) {
@@ -419,7 +425,24 @@ ShellRoot {
                         }
                     }
                     Component { id: cDisk; Label { raw: "DSK " + SysInfo.disk + "%" } }
-                    Component { id: cBattery; Label { raw: "BAT " + SysInfo.battery + "%" + (SysInfo.charging ? "+" : "") } }
+                    // the device that matters most (a dying mouse beats the laptop), + how many more; click for all
+                    Component {
+                        id: cBattery
+                        Label {
+                            id: batLbl
+                            readonly property var d: Batteries.primary
+                            readonly property int more: Batteries.devices.length - 1
+                            raw: !d ? "" : (d.laptop ? "BAT" : d.kind) + " " + d.pct + "%" + (d.charging ? "+" : "")
+                                 + (more > 0 ? " ·" + more : "")
+                            color: Batteries.low.length ? Theme.c.bright : Theme.c.fg
+                            font.bold: Batteries.low.length > 0
+                            wide: true
+                            action: () => {
+                                const p = batLbl.mapToItem(null, batLbl.width / 2, batLbl.height / 2);
+                                batPopup.openAt(bar, Theme.vertical ? p.y : p.x);
+                            }
+                        }
+                    }
                     Component { id: cUptime; Label { raw: "UP " + SysInfo.uptime } }
 
                     // tray: icons tinted to the palette; left click activates, right click opens the menu
@@ -555,6 +578,8 @@ ShellRoot {
                         anchors.fill: parent
                         // side bar length its zones need
                         readonly property int need: leftBox.height + centerBox.height + rightBox.height + 60
+                        // top / bottom bar: room for all three zones side by side
+                        readonly property int needH: leftRow.width + centerRow.width + rightRow.width + 2 * centerRow.gap + 2 * edge + 8
                         readonly property bool boxes: Theme.barStyle === "islands"
                         // room between a zone and its box edge / the bar's ends (pills sit right at the ends)
                         readonly property int edge: bar.pills ? 0 : Theme.vertical ? 8 : 14

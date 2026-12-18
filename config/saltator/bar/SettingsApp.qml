@@ -21,7 +21,7 @@ FloatingWindow {
 
     // closed by the compositor (Mod+Q etc.): drop the loader after this handler returns
     onVisibleChanged: if (!visible) Qt.callLater(() => Theme.settingsOpen = false)
-    Component.onCompleted: { listProc.running = true; root.forceActiveFocus(); }
+    Component.onCompleted: { listProc.running = true; kbList.running = true; root.forceActiveFocus(); }
 
     readonly property var pages: [
         { id: "bar", name: "Bar" },
@@ -31,7 +31,9 @@ FloatingWindow {
         { id: "lock", name: "Lock screen" },
         { id: "notifs", name: "Notifications" },
         { id: "idle", name: "Idle" },
-        { id: "about", name: "Keys & about" },
+        { id: "keys", name: "Keybinds" },
+        { id: "input", name: "Mouse & keyboard" },
+        { id: "about", name: "About" },
     ]
     property string dragName: ""   // layout editor chip being dragged (drawn as the ghost)
     property string catOpen: ""    // launcher category whose "add apps" list is showing
@@ -46,6 +48,8 @@ FloatingWindow {
         }).sort((a, b) => a.name.localeCompare(b.name));
     }
     readonly property string page: pages.some(p => p.id === Theme.settingsPage) ? Theme.settingsPage : "bar"
+    // the keys / input pages show the config as it is now (it may have been edited elsewhere)
+    onPageChanged: if (page === "keys" || page === "input") { inpLocal = {}; kbList.running = true; }
     // sidebar search: every page shows at once, cut down to the rows whose words match
     property string query: ""
     function match(str) {
@@ -80,6 +84,132 @@ FloatingWindow {
         const off = Theme.settings.disabled_apps || [];
         Theme.set("disabled_apps", off.includes(id) ? off.filter(x => x !== id) : off.concat([id]));
         dirty = true;
+    }
+
+    // ---- keybinds + mouse / keyboard: ~/.config/saltator/binds.py edits Umbriel's config (it reloads live)
+    readonly property string bindsPy: Theme.home + "/.config/saltator/binds.py"
+    property var kb: null           // binds.py list: { compositor, binds: [...], touchpad, input: {mouse, touchpad, keyboard} }
+    property var capture: null      // waiting for keys: { orig, action } (a bind) or { add: true, cmd } (new shortcut)
+    property string held: ""        // modifiers held while capturing
+    property var conflict: null     // { args, msg }: the new keys are taken; replace or cancel
+    property var kbQueue: []
+    property var kbLast: []
+    property var inpLocal: ({})     // input values set here, shown before binds.py has re-read them
+    readonly property var kbGroups: {
+        const out = [];
+        for (const b of (kb?.binds ?? [])) {
+            let g = out.find(x => x.name === b.group);
+            if (!g) out.push(g = { name: b.group, binds: [] });
+            g.binds.push(b);
+        }
+        return out;
+    }
+    Process {
+        id: kbList
+        command: ["python3", "-I", app.bindsPy, "list"]
+        stdout: StdioCollector {
+            onStreamFinished: { try { app.kb = JSON.parse(text); } catch (e) { app.kb = { compositor: "none" }; } }
+        }
+    }
+    Process {
+        id: kbRun
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const r = JSON.parse(text);
+                    if (r.error && /is already/.test(r.error)) app.conflict = { args: app.kbLast, msg: r.error };
+                } catch (e) {}
+                kbList.running = true;
+                app.kbNext();
+            }
+        }
+    }
+    function kbCall(args) { kbQueue = kbQueue.concat([args]); kbNext(); }
+    function kbNext() {
+        if (kbRun.running || !kbQueue.length) return;
+        kbLast = kbQueue[0];
+        kbQueue = kbQueue.slice(1);
+        kbRun.command = ["python3", "-I", bindsPy].concat(kbLast);
+        kbRun.running = true;
+    }
+    function inVal(path, fallback) {
+        if (path in inpLocal) return inpLocal[path];
+        const [sect, key] = path.split(".");
+        return kb?.input?.[sect]?.[key] ?? fallback;
+    }
+    function setInput(path, v) {
+        inpLocal = Object.assign({}, inpLocal, { [path]: v });
+        kbCall(["input", path, JSON.stringify(v)]);
+    }
+    // meters fire on every pixel of a drag: write once it settles
+    property var inPending: ({})
+    function setInputLater(path, v) {
+        inpLocal = Object.assign({}, inpLocal, { [path]: v });
+        inPending = Object.assign({}, inPending, { [path]: v });
+        inTimer.restart();
+    }
+    Timer {
+        id: inTimer
+        interval: 300
+        onTriggered: { for (const k in app.inPending) app.kbCall(["input", k, JSON.stringify(app.inPending[k])]); app.inPending = {}; }
+    }
+
+    // keycode -> Umbriel key name: the physical key, so Shift+1 is "Shift+1" (not "!") on any layout
+    // (Wayland keycodes = evdev + 8)
+    readonly property var keyCodes: {
+        const m = { 9: "Escape", 20: "Minus", 21: "Equal", 22: "Backspace", 23: "Tab", 34: "BracketLeft",
+                    35: "BracketRight", 36: "Return", 47: "Semicolon", 48: "Apostrophe", 49: "Grave", 51: "Backslash",
+                    59: "Comma", 60: "Period", 61: "Slash", 65: "Space", 95: "F11", 96: "F12", 107: "Print",
+                    110: "Home", 111: "Up", 112: "Page_Up", 113: "Left", 114: "Right", 115: "End", 116: "Down",
+                    117: "Page_Down", 118: "Insert", 119: "Delete", 121: "XF86AudioMute", 122: "XF86AudioLowerVolume",
+                    123: "XF86AudioRaiseVolume", 171: "XF86AudioNext", 172: "XF86AudioPlay", 173: "XF86AudioPrev",
+                    174: "XF86AudioStop", 232: "XF86MonBrightnessDown", 233: "XF86MonBrightnessUp" };
+        "1234567890".split("").forEach((c, i) => m[10 + i] = c);
+        "QWERTYUIOP".split("").forEach((c, i) => m[24 + i] = c);
+        "ASDFGHJKL".split("").forEach((c, i) => m[38 + i] = c);
+        "ZXCVBNM".split("").forEach((c, i) => m[52 + i] = c);
+        for (let i = 0; i < 10; i++) m[67 + i] = "F" + (i + 1);
+        return m;
+    }
+    function keyName(e) {
+        const n = keyCodes[e.nativeScanCode];
+        if (n) return n;
+        if (e.key >= Qt.Key_A && e.key <= Qt.Key_Z || e.key >= Qt.Key_0 && e.key <= Qt.Key_9) return String.fromCharCode(e.key);
+        if (e.key >= Qt.Key_F1 && e.key <= Qt.Key_F24) return "F" + (e.key - Qt.Key_F1 + 1);
+        return "";
+    }
+    function modsOf(m) {
+        const out = [];
+        if (m & Qt.MetaModifier) out.push("Mod");
+        if (m & Qt.ControlModifier) out.push("Ctrl");
+        if (m & Qt.AltModifier) out.push("Alt");
+        if (m & Qt.ShiftModifier) out.push("Shift");
+        return out;
+    }
+    function startCapture(c) { conflict = null; held = ""; capture = c; root.forceActiveFocus(); }
+    function captureKey(e) {
+        const mods = modsOf(e.modifiers);
+        if ([Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R, Qt.Key_Control, Qt.Key_Alt, Qt.Key_AltGr, Qt.Key_Shift].includes(e.key)) {
+            held = mods.join("+");
+            return;
+        }
+        if (!mods.length && e.key === Qt.Key_Escape) { capture = null; return; }
+        if (!mods.length && e.key === Qt.Key_Backspace && !capture.add) {
+            kbCall(["bind", capture.orig, capture.action, ""]);
+            capture = null;
+            return;
+        }
+        const name = keyName(e);
+        if (!name) return;
+        const combo = mods.concat([name]).join("+");
+        if (capture.add) kbCall(["add", combo, capture.cmd]);
+        else kbCall(["bind", capture.orig, capture.action, combo]);
+        capture = null;
+    }
+    Loader {
+        active: !!app.capture
+        source: "KeyGrab.qml"
+        onLoaded: item.window = app
     }
 
     // ---- shared bits
@@ -285,6 +415,110 @@ FloatingWindow {
             }
         }
     }
+    // a choice / switch bound to an Umbriel input setting (binds.py), e.g. path "mouse.accel_profile"
+    component InChoice: Row {
+        id: inc
+        property string path
+        property var options: []
+        property var labels: options
+        property var fallback: options[0]
+        spacing: 4
+        Repeater {
+            model: inc.options.length
+            Block {
+                required property int index
+                text: String(inc.labels[index])
+                on: app.inVal(inc.path, inc.fallback) === inc.options[index]
+                onClicked: app.setInput(inc.path, inc.options[index])
+            }
+        }
+    }
+    component InToggle: Block {
+        property string path
+        property bool fallback: false
+        readonly property bool value: app.inVal(path, fallback)
+        width: 56
+        text: value ? "ON" : "OFF"
+        on: value
+        onClicked: app.setInput(path, !value)
+    }
+    // pointer speed -1..1 as a 20-cell meter
+    component InSpeed: Row {
+        id: isp
+        property string path
+        readonly property real v: app.inVal(path, 0)
+        spacing: 4
+        GradText {
+            width: 44
+            anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignRight
+            raw: (isp.v > 0 ? "+" : "") + isp.v.toFixed(1)
+            font.family: Theme.font; font.pixelSize: 13; color: Theme.c.bright
+        }
+        Rectangle {
+            width: 228; height: 22
+            anchors.verticalCenter: parent.verticalCenter
+            color: Theme.c.bg
+            Meter {
+                anchors.fill: parent
+                anchors.margins: 4
+                cells: 20
+                value: (isp.v + 1) / 2
+                onMoved: x => {
+                    const n = Math.round((x * 2 - 1) * 10) / 10;
+                    if (n !== isp.v) app.setInputLater(isp.path, n);
+                }
+            }
+        }
+        Block { text: "0"; onClicked: app.setInput(isp.path, 0) }
+    }
+
+    // one shortcut: what it does, its keys (click, then press new ones)
+    component KeyRow: Rectangle {
+        id: kr
+        required property var modelData
+        readonly property bool matched: !app.query || app.match([modelData.label, modelData.key, modelData.action, modelData.group, "key keybind shortcut"].join(" "))
+        readonly property bool capturing: !!app.capture && !app.capture.add && app.capture.orig === modelData.orig && app.capture.action === modelData.action
+        visible: matched
+        width: parent ? parent.width : 0
+        height: 34
+        color: Theme.c.bg_alt
+
+        GradText {
+            x: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - krBtns.width - 40
+            elide: Text.ElideRight
+            raw: kr.modelData.label
+            font.family: Theme.font; font.pixelSize: 13
+            color: kr.modelData.key ? Theme.c.bright : Theme.c.dim
+        }
+        Row {
+            id: krBtns
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+            Block {
+                visible: kr.modelData.custom
+                text: "delete"
+                onClicked: app.kbCall(["delete", kr.modelData.key])
+            }
+            Block {
+                visible: !kr.modelData.custom && kr.modelData.key !== kr.modelData.orig
+                text: "reset"
+                onClicked: app.kbCall(["bind", kr.modelData.orig, kr.modelData.action, kr.modelData.orig])
+            }
+            Block {
+                width: 200
+                text: kr.capturing ? (app.held ? app.held + "+ …" : "press keys …") : (kr.modelData.key || "none")
+                on: kr.capturing
+                dimmed: !kr.modelData.key && !kr.capturing
+                onClicked: kr.capturing ? (app.capture = null) : app.startCapture({ orig: kr.modelData.orig, action: kr.modelData.action })
+            }
+        }
+    }
+
     component Toggle: Block {
         property string key
         property bool fallback: true
@@ -492,9 +726,14 @@ FloatingWindow {
         id: root
         anchors.fill: parent
         focus: true
-        Keys.onEscapePressed: { if (app.query) search.clear(); else Theme.settingsOpen = false; }
+        Keys.onEscapePressed: e => {
+            if (app.capture) app.captureKey(e);
+            else if (app.query) search.clear();
+            else Theme.settingsOpen = false;
+        }
         // ctrl+f, or just start typing, to search
         Keys.onPressed: e => {
+            if (app.capture) { app.captureKey(e); e.accepted = true; return; }
             if (e.key === Qt.Key_F && (e.modifiers & Qt.ControlModifier)) { search.focusIn(); e.accepted = true; }
             else if (e.text && /^[\w]$/.test(e.text) && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
                 search.text += e.text; search.focusIn(); e.accepted = true;
@@ -588,7 +827,7 @@ FloatingWindow {
                     }
                     Item { width: 1; height: 6 }
                     GradText {
-                        visible: !!app.query && !pBar.hits && !pDesk.hits && !pWall.hits && !pLaunch.hits && !pLock.hits && !pNotif.hits && !pIdle.hits && !pAbout.hits
+                        visible: !!app.query && !pBar.hits && !pDesk.hits && !pWall.hits && !pLaunch.hits && !pLock.hits && !pNotif.hits && !pIdle.hits && !pKeys.hits && !pInput.hits && !pAbout.hits
                         raw: "nothing matches \"" + app.query + "\""
                         font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
                     }
@@ -996,6 +1235,203 @@ FloatingWindow {
                         Hint { raw: "game mode (Mod+Shift+G) skips both, since a controller doesn't count as activity." }
                     }
 
+                    // ================= KEYBINDS
+                    Page {
+                        id: pKeys
+                        pid: "keys"
+
+                        Hint {
+                            visible: !app.query && !!app.kb && app.kb.compositor !== "umbriel"
+                            raw: app.kb?.compositor === "hyprland"
+                                ? "on Hyprland the keys live in ~/.config/hypr/config/keybinds.lua; this page edits Umbriel's config."
+                                : "no Umbriel config (~/.config/umbriel/config.toml) to edit."
+                            color: Theme.c.bright
+                        }
+                        Hint {
+                            raw: "click a shortcut, then press the new keys. Esc cancels, Backspace removes it. Umbriel picks the change up at once, and saltator updates keep it."
+                        }
+                        Hint { visible: !app.query && !app.kb; raw: "reading the keybinds..." }
+
+                        // the new keys are taken
+                        Rectangle {
+                            visible: !!app.conflict
+                            width: parent.width
+                            height: 40
+                            color: Theme.c.bg_alt
+                            border.width: 1
+                            border.color: Theme.c.bright
+                            GradText {
+                                x: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                raw: (app.conflict?.msg ?? "") + "  —  move it here?"
+                                font.family: Theme.font; font.pixelSize: 13; color: Theme.c.bright
+                            }
+                            Row {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 4
+                                Block {
+                                    text: "replace"
+                                    on: true
+                                    onClicked: { app.kbCall(app.conflict.args.concat(["--force"])); app.conflict = null; }
+                                }
+                                Block { text: "cancel"; onClicked: app.conflict = null }
+                            }
+                        }
+
+                        Repeater {
+                            model: app.kbGroups
+                            Column {
+                                id: kg
+                                required property var modelData
+                                readonly property bool matched: !app.query || modelData.binds.some(b => app.match([b.label, b.key, b.action, b.group, "key keybind shortcut"].join(" ")))
+                                visible: matched
+                                width: parent.width
+                                spacing: 4
+                                Item { visible: !app.query; width: 1; height: 6 }
+                                Heading { raw: kg.modelData.name.toUpperCase() }
+                                Repeater {
+                                    model: kg.modelData.binds
+                                    KeyRow {}
+                                }
+                            }
+                        }
+
+                        Item { width: 1; height: 8 }
+                        Heading { visible: !app.query && app.kb?.compositor === "umbriel"; raw: "ADD A SHORTCUT" }
+                        SettingRow {
+                            visible: matched && app.kb?.compositor === "umbriel"
+                            title: "Run a command"
+                            desc: "e.g. firefox, foot -e htop, saltator shot full"
+                            tags: "new custom add shortcut command app"
+                            Field {
+                                id: newCmd
+                                width: 240
+                                implicitHeight: 28
+                                placeholder: "command"
+                                onAccepted: newKeys.clicked()
+                            }
+                            Block {
+                                id: newKeys
+                                width: 120
+                                readonly property bool capturing: !!app.capture && !!app.capture.add
+                                text: capturing ? (app.held ? app.held + "+ …" : "press keys …") : "set keys"
+                                on: capturing
+                                dimmed: !newCmd.text.trim()
+                                onClicked: {
+                                    if (capturing) { app.capture = null; return; }
+                                    if (!newCmd.text.trim()) return;
+                                    app.startCapture({ add: true, cmd: newCmd.text.trim() });
+                                    newCmd.clear();
+                                }
+                            }
+                        }
+                    }
+
+                    // ================= MOUSE & KEYBOARD
+                    Page {
+                        id: pInput
+                        pid: "input"
+
+                        Hint {
+                            visible: !app.query && !!app.kb && app.kb.compositor !== "umbriel"
+                            raw: "these edit Umbriel's config; on Hyprland set them in ~/.config/hypr/config/settings.lua (input)."
+                            color: Theme.c.bright
+                        }
+                        Heading { raw: "MOUSE" }
+                        SettingRow {
+                            title: "Pointer speed"; desc: "-1 slow .. 0 normal .. +1 fast"
+                            tags: "mouse sensitivity speed dpi pointer"
+                            InSpeed { path: "mouse.sensitivity" }
+                        }
+                        SettingRow {
+                            title: "Acceleration"
+                            desc: "flat: the pointer moves the same however fast you move (good for games). adaptive: fast flicks go further"
+                            tags: "mouse accel acceleration profile flat adaptive raw input"
+                            InChoice { path: "mouse.accel_profile"; options: ["flat", "adaptive"]; fallback: "adaptive" }
+                        }
+                        SettingRow {
+                            title: "Natural scrolling"; desc: "content follows the wheel, like a phone"
+                            tags: "mouse scroll reverse invert wheel"
+                            InToggle { path: "mouse.natural_scroll" }
+                        }
+                        SettingRow {
+                            title: "Left-handed"; desc: "swap the left and right buttons"
+                            tags: "mouse buttons swap"
+                            InToggle { path: "mouse.left_handed" }
+                        }
+
+                        Item { visible: !app.query && !!app.kb?.touchpad; width: 1; height: 8 }
+                        Heading { visible: !app.query && !!app.kb?.touchpad; raw: "TOUCHPAD" }
+                        SettingRow {
+                            visible: matched && !!app.kb?.touchpad
+                            title: "Touchpad speed"; desc: "-1 slow .. 0 normal .. +1 fast"
+                            tags: "touchpad trackpad sensitivity speed pointer"
+                            InSpeed { path: "touchpad.sensitivity" }
+                        }
+                        SettingRow {
+                            visible: matched && !!app.kb?.touchpad
+                            title: "Tap to click"; tags: "touchpad trackpad tap click"
+                            InToggle { path: "touchpad.tap"; fallback: true }
+                        }
+                        SettingRow {
+                            visible: matched && !!app.kb?.touchpad
+                            title: "Natural scrolling"; desc: "two-finger scroll moves the content, like a phone"
+                            tags: "touchpad trackpad scroll reverse"
+                            InToggle { path: "touchpad.natural_scroll" }
+                        }
+                        SettingRow {
+                            visible: matched && !!app.kb?.touchpad
+                            title: "Off while typing"; tags: "touchpad trackpad palm disable typing"
+                            InToggle { path: "touchpad.disable_while_typing"; fallback: true }
+                        }
+
+                        Item { width: 1; height: 8 }
+                        Heading { raw: "KEYBOARD" }
+                        SettingRow {
+                            title: "Repeat delay"; desc: "how long a held key waits before repeating"
+                            tags: "keyboard repeat delay hold"
+                            InChoice { path: "keyboard.repeat_delay"; options: [200, 300, 400, 600]; labels: ["200ms", "300ms", "400ms", "600ms"]; fallback: 600 }
+                        }
+                        SettingRow {
+                            title: "Repeat rate"; desc: "characters per second while a key is held"
+                            tags: "keyboard repeat rate speed"
+                            InChoice { path: "keyboard.repeat_rate"; options: [15, 25, 40, 60]; labels: ["15/s", "25/s", "40/s", "60/s"]; fallback: 25 }
+                        }
+                        SettingRow {
+                            title: "Layouts"
+                            desc: "comma-separated, e.g. us,ru,de" + (app.inVal("keyboard.options", "") ? "  ·  switch: " + app.inVal("keyboard.options", "") : "") + "  ·  Enter to save"
+                            tags: "keyboard layout language russian xkb"
+                            Field {
+                                id: layoutField
+                                width: 160
+                                implicitHeight: 28
+                                placeholder: "us"
+                                Component.onCompleted: text = app.inVal("keyboard.layout", "us")
+                                Connections {
+                                    target: app
+                                    function onKbChanged() { if (!layoutField.activeFocus) layoutField.text = app.inVal("keyboard.layout", "us"); }
+                                }
+                                onAccepted: {
+                                    const v = text.replace(/\s+/g, "");
+                                    if (v) app.setInput("keyboard.layout", v);
+                                    root.forceActiveFocus();
+                                }
+                            }
+                        }
+                        SettingRow {
+                            title: "Layout switch"; desc: "keys that change the layout"
+                            tags: "keyboard layout switch toggle xkb options"
+                            InChoice {
+                                path: "keyboard.options"
+                                options: ["grp:alt_shift_toggle", "grp:win_space_toggle", "grp:ctrl_shift_toggle", "grp:caps_toggle"]
+                                labels: ["Alt+Shift", "Super+Space", "Ctrl+Shift", "Caps Lock"]
+                                fallback: ""
+                            }
+                        }
+                    }
+
                     // ================= ABOUT
                     Page {
                         id: pAbout
@@ -1004,22 +1440,14 @@ FloatingWindow {
 
                         Repeater {
                             model: [
-                                ["Mod+R", "launcher"], ["Mod+L", "lock"], ["Mod+Comma", "these settings"],
-                                ["Mod+S", "control panel"], ["Mod+N", "notifications"], ["Mod+V", "clipboard"],
-                                ["Mod+Shift+W", "wallpaper picker"], ["Mod+Shift+G", "game mode"],
-                                ["Mod+Shift+Slash", "all keybinds"], ["right-click bar", "quick widget toggles"],
-                                ["Mod+P", "screenshot an area: popup to edit, copy text, read QR"],
-                                ["Mod+Shift+P", "screenshot straight into the editor"], ["Mod+Alt+P", "screenshot everything"],
-                                ["Mod+Shift+S", "capture bar: screenshot or record, area or screen"],
-                                ["Mod+Ctrl+R", "record an area (again to stop; pops up like a screenshot)"],
-                                ["Mod+Space", "play / pause"], ["Mod+Alt+Left / Right", "previous / next track"],
-                                ["Mod+Alt+Up / Down", "volume"], ["Mod+Alt+M", "mute"], ["Mod+F11 / F12", "brightness"],
-                                ["Mod+Shift+T", "copy text from a screen area"], ["Mod+Alt+Q", "read a QR code from a screen area"],
-                                ["Mod+Shift+R", "restart the shell"],
+                                ["right-click bar", "quick widget toggles"],
+                                ["right-click desktop", "desktop menu: edit widgets, wallpaper"],
+                                ["Mod+Shift+Slash", "every keybind at a glance"],
+                                ["Keybinds page", "change any shortcut, or add your own"],
                             ]
                             Row {
                                 required property var modelData
-                                readonly property bool matched: !app.query || app.match(modelData.join(" ") + " key keybind shortcut")
+                                readonly property bool matched: !app.query || app.match(modelData.join(" ") + " key keybind shortcut help")
                                 visible: matched
                                 spacing: 12
                                 GradText { width: 160; raw: modelData[0]; font.family: Theme.font; font.pixelSize: 13; color: Theme.c.bright }
