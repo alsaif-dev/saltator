@@ -651,7 +651,10 @@ def install_packages(app):
     if aur:
         h = aur_helper()
         if h:
-            sh([h, "-S", "--needed", *aur])
+            # the helper's build-script review opens a pager (press q) per package: people read it as a hang
+            note(f"building from the AUR with {h}: " + " ".join(aur))
+            skip = ["--skipreview"] if h == "paru" else ["--answerdiff", "None", "--answerclean", "None"]
+            sh([h, "-S", "--needed", *skip, *aur])
         else:
             note("no AUR helper (yay / paru) found; install these yourself: " + " ".join(aur), B)
     app.refresh()
