@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.png" alt="saltator logo: a pixel-art saltator bird with a red beak" width="128">
+
 # saltator
 
 **a two-tone desktop for Wayland**

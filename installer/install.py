@@ -111,12 +111,54 @@ MARK = [
 ]
 
 
-def mark_lines():
+# the saltator logo (docs/logo.png), pixel for pixel; the black outline is drawn in DIM so it shows on
+# a dark terminal. needs LOGO_ROWS rows of sidebar, else the small MARK above is drawn
+LOGO_PAL = {'a': '000000', 'b': '031722', 'c': '212121', 'd': 'd74e3f', 'e': 'f88500', 'f': 'fdf8f7'}
+LOGO = [
+    ".....aaaaaaaa......",
+    "...aaaaccccbaaa....",
+    ".aadddaacccbbbaa...",
+    "addddddaccaabbbaa..",
+    "aaaadddaacaaebbbaa.",
+    ".addddddaccebbbbba.",
+    "..aaaaaafccccccbba.",
+    "....aafffccccccbba.",
+    ".....afffccccccbba.",
+    ".....afccccccbbbba.",
+    "...aaafbbbbbbbbbba.",
+    "..aabbbbbbbbbbbbba.",
+    "..abbabbbbbfffbbbaa",
+    "..abbaffffffffabbba",
+    "..abbaffffffffabbba",
+    "..acbaffffffffaccba",
+    "..accaffffffffaacca",
+    "..accabffffffbbacca",
+    "..acaabbbbbbbbbacca",
+    "..acabbbbbbbbbbaaca",
+    "..acaffbbbbbbbffaca",
+    "..acafffffffffffaca",
+    "..aaafffffffffffaaa",
+    "..aaffffffffaaaffaa",
+    "...afffaaaffa.affaa",
+    "...aaafa.affa.affa.",
+    ".....afa.affa.aaaa.",
+    ".....aaa.affa......",
+    ".........aaaa......",
+    "...................",
+]
+LOGO_PAL = {k: (DIM if v == "000000" else tuple(int(v[i:i + 2], 16) for i in (0, 2, 4))) for k, v in LOGO_PAL.items()}
+LOGO_ROWS = len(LOGO) // 2
+
+
+def logo_lines():
+    return half_blocks(LOGO, LOGO_PAL)
+
+
+def half_blocks(grid, col):
     out = []
-    for y in range(0, len(MARK), 2):
+    for y in range(0, len(grid), 2):
         line = ""
-        for t, b in zip(MARK[y], MARK[y + 1]):
-            col = {"#": FG, "b": BRIGHT, "o": BG, "|": DIM, "=": DIM}
+        for t, b in zip(grid[y], grid[y + 1]):
             ct, cb = col.get(t), col.get(b)
             if ct is None and cb is None:
                 line += " "
@@ -130,6 +172,10 @@ def mark_lines():
                 line += fg(ct) + bg(cb) + "▀" + R
         out.append(line)
     return out
+
+
+def mark_lines():
+    return half_blocks(MARK, {"#": FG, "b": BRIGHT, "o": BG, "|": DIM, "=": DIM})
 
 
 def spaced(s):
@@ -498,11 +544,12 @@ class App:
                 out.append(bg(FG) + fg(BG) + BOLD + pad(body[:w], w) + R)
             else:
                 out.append(" " + fg(FG) + name.ljust(w - 3 - len(state)) + R + fg(DIM) + state + R + " ")
-        mark = mark_lines()
+        big = h >= len(out) + LOGO_ROWS + 2
+        mark, mw = (logo_lines(), len(LOGO[0])) if big else (mark_lines(), len(MARK[0]))
         while len(out) < h - len(mark) - 1:
             out.append(" " * w)
         out = out[: h - len(mark) - 1]
-        out += [" " * ((w - 12) // 2) + m for m in mark] + [" " * w]
+        out += [" " * ((w - mw) // 2) + m for m in mark] + [" " * w]
         return out
 
     def pane(self, w):
@@ -572,6 +619,9 @@ class App:
         pw = W - side - 5
         pane = self.pane(pw)
         H = max(len(pane) + 2, 22)
+        # room for the big logo under the options (top bar, borders and the hint take 5 rows)
+        if rows >= len(self.opts) + 3 + LOGO_ROWS + 1 + 5:
+            H = max(H, len(self.opts) + 3 + LOGO_ROWS + 1)
         bar_l = bg(FG) + fg(BG) + BOLD + " saltator " + R + fg(FG) + f"  v{self.ver}" + R + fg(DIM) + "  " + T("installer") + R
         state = T(("installed v" + self.inst_ver) if self.inst_ver else "not installed")
         bar_r = fg(DIM) + self.url + "   " + R + fg(FG) + state + " " + R

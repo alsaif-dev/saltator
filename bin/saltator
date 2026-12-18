@@ -62,6 +62,30 @@ comp_set_submap() { if is_hypr; then hyprd "hl.dsp.submap(\"$1\")"; else umbriel
 in_game() { if is_hypr; then [[ $(comp_submap) == game ]]; else [[ -f $UMB/game-mode.toml ]]; fi; }
 detach() { setsid -f "$@" >/dev/null 2>&1 </dev/null; }
 
+# apps hidden in the tray (Yapfast...) open their window when the tray (the bar) goes away and comes back.
+# Close any window that shows up in the next few seconds from an app that was already running without
+# one: close-to-tray apps just go back to the tray. Umbriel only
+tray_keep_hidden() {
+    command -v umbriel >/dev/null && [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || return 0
+    local before
+    before=$(umbriel windows --json 2>/dev/null | jq -c '{ids: [.[].id], pids: [.[].pid]}') || return 0
+    (
+        start=$(date +%s)
+        while [ $(( $(date +%s) - start )) -lt 8 ]; do
+            sleep 0.3
+            umbriel windows --json 2>/dev/null | jq -r --argjson b "$before" \
+                '.[] | select((.id as $i | $b.ids | index($i)) == null and (.pid as $p | $b.pids | index($p)) == null) | "\(.id) \(.pid)"' |
+            while read -r id pid; do
+                # started before the restart = it was sitting in the tray, not something the user just opened
+                [ -n "$pid" ] && [ -d "/proc/$pid" ] || continue
+                [ "$(( $(date +%s) - $(ps -o etimes= -p "$pid") ))" -lt "$start" ] 2>/dev/null || continue
+                umbriel msg window-close "$id" >/dev/null 2>&1
+            done
+        done
+    ) </dev/null >/dev/null 2>&1 &
+    disown 2>/dev/null || true
+}
+
 bar_start() {
     # argv can be rewritten (/usr/bin/quickshell), so ask quickshell for its instances too
     local p
@@ -407,6 +431,7 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
         ;;
     restart)
         # restart just the shell (bar, desktop widgets, popups); notifications drop, the bar is their server
+        tray_keep_hidden
         bar_start
         ;;
     session)

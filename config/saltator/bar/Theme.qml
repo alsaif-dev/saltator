@@ -673,7 +673,7 @@ Singleton {
         ach = { got: Object.assign({}, ach.got, { [id]: Date.now() }), count: ach.count };
         achFile.setText(JSON.stringify(ach, null, 1) + "\n");
         if (id !== "all" && achievementList.every(x => x.id === "all" || x.secret || ach.got[x.id])) Qt.callLater(() => achieve("all"));
-        Quickshell.execDetached(["notify-send", "-a", "saltator", "-i", "starred",
+        Quickshell.execDetached(["notify-send", "-a", "saltator", "-h", "string:image-path:" + Qt.resolvedUrl("trophy.png"),
             tr("Achievement unlocked") + ": " + tr(a.name), tr(a.desc)]);
     }
     // counts toward an achievement (settings opens); reaching goal -> achieve(id)
