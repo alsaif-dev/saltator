@@ -34,6 +34,8 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 - **Notifications**: popups, history, do not disturb. The shell is the notification server.
 - **Game mode** (`Super+Shift+G`): every key goes to the game except media keys.
 - **Login screen**: an SDDM theme that follows your wallpaper and colors.
+- **Cursor**: [Catppuccin](https://github.com/catppuccin/cursors)'s Frappé cursors; every theme change
+  picks the one nearest your colors.
 - **fastfetch**: a config in the shell's style (your OS logo in two tones, bar-like meters) that follows the colors too.
   Your own `config.jsonc` is kept as `config.pre-saltator.jsonc` and comes back on uninstall.
 
@@ -110,6 +112,7 @@ and the last one, **go**, shows the whole plan before anything runs:
 | login | the SDDM theme |
 | wallpapers | 6 generated pictures and/or 16 public-domain classics, see below |
 | font | Cozette, from its GitHub release |
+| cursor | Catppuccin Frappé cursors into `~/.local/share/icons`, recolored with the theme (or keep yours) |
 | extras | visualizer, recording, OCR, QR, night light, brightness, lyrics, music player |
 
 AUR packages (Umbriel, a few extras) need `yay` or `paru`. Before it changes anything, the
@@ -194,7 +197,7 @@ saltator on | off                                  switch to saltator / back to 
 
 [Quickshell](https://quickshell.org) · [Umbriel](https://github.com/noctalia-dev/umbriel) ·
 [Hyprland](https://hyprland.org) · [Cozette](https://github.com/the-moonwitch/Cozette) ·
-[awww](https://github.com/LGFae/awww) · [matugen](https://github.com/InioX/matugen) ·
+[awww](https://github.com/LGFae/awww) · [Catppuccin cursors](https://github.com/catppuccin/cursors) · [matugen](https://github.com/InioX/matugen) ·
 [lrclib](https://lrclib.net) for lyrics.
 
 MIT license.

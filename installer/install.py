@@ -376,6 +376,10 @@ class App:
             Opt("font", "font", ["install", "skip"], 0, desc=(
                 "Cozette, the bitmap-style font the whole shell is set in.",
                 "Downloaded from its GitHub release into ~/.local/share/fonts.")),
+            Opt("cursor", "cursor", ["catppuccin", "keep mine"], 0, desc=(
+                "Catppuccin's Frappé cursors (github.com/catppuccin/cursors): on every",
+                "theme change saltator picks the one nearest your colors. Downloaded",
+                "into ~/.local/share/icons; your cursor setting comes back on uninstall.")),
             Opt("extras", "extras", ["include", "skip"], 0, desc=(
                 "Visualizer, recording, OCR, QR codes, night light, monitor",
                 "brightness, synced lyrics, a terminal music player and fastfetch",
@@ -482,6 +486,7 @@ class App:
                     ("login", "saltator theme" if self.on("sddm") else "unchanged"),
                     ("wallpapers", ["6 generated + 16 classics", "6 generated", "16 classics", "none"][self.opt("walls").value]),
                     ("font", "cozette" if self.on("font") else "skipped"),
+                    ("cursor", "catppuccin, follows the colors" if self.on("cursor") else "yours"),
                     ("extras", "yes" if self.on("extras") else "no")]
             for k, v in plan:
                 out.append(fg(DIM) + k.ljust(12) + R + fg(FG) + v + R)
@@ -1028,6 +1033,85 @@ def install_font():
     sh(["fc-cache", "-f"], stdout=subprocess.DEVNULL)
 
 
+CURSOR_TAG = "v2.0.0"   # github.com/catppuccin/cursors release
+CURSOR_COLORS = ("rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach", "yellow", "green",
+                 "teal", "sky", "sapphire", "blue", "lavender", "light", "dark")
+ICONS = f"{HOME}/.local/share/icons"
+CURSOR_DEFAULT = f"{HOME}/.icons/default/index.theme"
+CURSOR_MARK = "# saltator: gen.py points Inherits at the Frappé cursor nearest the colors"
+
+
+def unzip_theme(path, dest, name):
+    """a cursor zip, symlinks kept (zipfile writes them as text files): ~150 cursor names are links"""
+    import stat
+    import zipfile
+    root = os.path.realpath(dest)
+    with zipfile.ZipFile(path) as z:
+        for i in z.infolist():
+            out = os.path.realpath(os.path.join(dest, i.filename))
+            if not out.startswith(f"{root}/{name}"):
+                continue   # only the theme's own folder
+            if i.is_dir():
+                os.makedirs(out, exist_ok=True)
+            elif stat.S_ISLNK(i.external_attr >> 16):
+                target = z.read(i).decode()
+                if os.path.isabs(target) or not os.path.realpath(
+                        os.path.join(os.path.dirname(out), target)).startswith(f"{root}/{name}"):
+                    continue
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                if os.path.lexists(out):
+                    os.remove(out)
+                os.symlink(target, out)
+            else:
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                with z.open(i) as src, open(out, "wb") as f:
+                    shutil.copyfileobj(src, f)
+
+
+def install_cursor():
+    say("Cursor")
+    have = {n for d in (ICONS, f"{HOME}/.icons", "/usr/share/icons") if os.path.isdir(d) for n in os.listdir(d)}
+    get = [c for c in CURSOR_COLORS if f"catppuccin-frappe-{c}-cursors" not in have]
+    if get:
+        note(f"downloading {len(get)} Catppuccin Frappé cursors (~1.3 MB each)")
+        os.makedirs(ICONS, exist_ok=True)
+        base = f"https://github.com/catppuccin/cursors/releases/download/{CURSOR_TAG}"
+        tmp = f"{BUILD}/cursors"
+        os.makedirs(tmp, exist_ok=True)
+        for c in get:
+            name = f"catppuccin-frappe-{c}-cursors"
+            try:
+                urllib.request.urlretrieve(f"{base}/{name}.zip", f"{tmp}/{name}.zip")
+                unzip_theme(f"{tmp}/{name}.zip", ICONS, name)
+            except Exception as e:
+                note(f"couldn't get {name} ({e})", B)
+        shutil.rmtree(tmp, ignore_errors=True)
+    else:
+        note("Catppuccin Frappé cursors are already installed")
+    # XCURSOR_THEME=default reads ~/.icons/default: saltator owns that file from now on (gen.py recolors it)
+    os.makedirs(os.path.dirname(CURSOR_DEFAULT), exist_ok=True)
+    cur = open(CURSOR_DEFAULT).read() if os.path.exists(CURSOR_DEFAULT) else ""
+    if cur and CURSOR_MARK not in cur and not os.path.exists(CURSOR_DEFAULT + ".pre-saltator"):
+        shutil.copy2(CURSOR_DEFAULT, CURSOR_DEFAULT + ".pre-saltator")
+        note("your cursor setting: ~/.icons/default/index.theme.pre-saltator")
+    if CURSOR_MARK not in cur:
+        with open(CURSOR_DEFAULT, "w") as f:
+            f.write(f"{CURSOR_MARK}\n[Icon Theme]\nName=Default\nComment=Default Cursor Theme\n"
+                    "Inherits=catppuccin-frappe-lavender-cursors\n")
+    note("the cursor follows the colors from the next theme change")
+
+
+def remove_cursor():
+    """the cursors stay in ~/.local/share/icons (other themes may use them); the setting goes back"""
+    if not os.path.exists(CURSOR_DEFAULT) or CURSOR_MARK not in open(CURSOR_DEFAULT).read():
+        return
+    if os.path.exists(CURSOR_DEFAULT + ".pre-saltator"):
+        shutil.move(CURSOR_DEFAULT + ".pre-saltator", CURSOR_DEFAULT)
+        note("cursor: your old ~/.icons/default/index.theme is back")
+    else:
+        os.remove(CURSOR_DEFAULT)
+
+
 def screen_size():
     for line in run(["sh", "-c", "cat /sys/class/drm/*/modes 2>/dev/null | head -1"]).stdout.splitlines():
         m = re.match(r"(\d+)x(\d+)", line)
@@ -1151,6 +1235,8 @@ def do_install(app, clean=False):
     install_compositors(app)
     if app.on("font"):
         install_font()
+    if app.on("cursor"):
+        install_cursor()
     if app.opt("walls").value != 3:
         install_walls(app)
     first_theme()
@@ -1218,6 +1304,7 @@ def do_uninstall(app, keep_settings=True):
         if os.path.exists(p):
             os.remove(p)
     remove_line(f"{CONF}/foot/foot.ini", FOOT_INC)
+    remove_cursor()
     remove_fastfetch()
     for rc in (f"{HOME}/.profile", f"{HOME}/.bash_profile"):
         remove_line(rc, PROFILE_LINE)
