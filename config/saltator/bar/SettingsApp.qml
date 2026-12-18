@@ -1194,6 +1194,10 @@ FloatingWindow {
                             Block { width: 56; text: Notifs.dnd ? "ON" : "OFF"; on: Notifs.dnd; onClicked: Notifs.toggleDnd() }
                         }
                         SettingRow {
+                            title: "Mute app sounds"; desc: "while DND is on, Telegram, Discord and other messengers stay silent; a call you are in still has sound"
+                            Toggle { key: "dnd_mute"; fallback: true }
+                        }
+                        SettingRow {
                             title: "History"; desc: Notifs.list.length + " notification" + (Notifs.list.length === 1 ? "" : "s") + " (Mod+N)"
                             Block { text: "open"; onClicked: Theme.toggle("notifs", Quickshell.screens[0]?.name ?? "") }
                             Block { text: "clear"; onClicked: Notifs.clear() }

@@ -33,7 +33,9 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
   hyprlock).
 - **Screenshots and recording**: area / screen / editor with arrows, text, pixelate, stickers; QR and
   text (OCR) from the screen; recordings with desktop audio, GIF export.
-- **Notifications**: popups, history, do not disturb. The shell is the notification server.
+- **Notifications**: popups, history, do not disturb. The shell is the notification server. DND also
+  mutes messaging apps (Telegram, Discord clients, Signal, Slack...) and system event sounds, except an
+  app that is in a call; switch that off in Settings → Notifications.
 - **Batteries**: the bar's battery widget covers the laptop and every wireless mouse, keyboard, gamepad
   or headset that reports a battery (UPower and Bluetooth); click it for each device's level. Also a
   desktop card. Devices that only tell their own app are asked directly: MCHOSE mice and headsets,

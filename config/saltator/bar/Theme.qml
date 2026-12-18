@@ -30,6 +30,7 @@ Singleton {
             right: ["tray", "notifs", "vol", "net", "bt"],
         },
         dnd: false,             // notification popups muted (critical still shows)
+        dnd_mute: true,         // DND also mutes messaging apps' sounds (not during calls)
         // old desktop columns; only read once to build desktop_widgets
         desktop_layout: {
             left: ["clock", "calendar", "stats", "media"],

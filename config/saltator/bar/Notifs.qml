@@ -2,6 +2,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Notifications
 
 Singleton {
@@ -36,6 +37,18 @@ Singleton {
         unread = 0;
     }
     function toggleDnd() { Theme.set("dnd", !dnd); }
+
+    // DND also silences messaging apps (not during their calls) and event sounds: dndmute.py runs while it's on
+    readonly property bool muteSounds: dnd && Theme.settings.dnd_mute !== false
+    Process {
+        running: notifs.muteSounds
+        command: ["python3", "-I", Theme.home + "/.config/saltator/dndmute.py"]
+    }
+    // a bar that was killed during DND can leave apps muted: give them back their sound on start
+    Process {
+        running: !notifs.muteSounds
+        command: ["python3", "-I", Theme.home + "/.config/saltator/dndmute.py", "--undo"]
+    }
 
     // click on a card: run its default action if it has one
     function activate(n) {
