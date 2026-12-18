@@ -1,0 +1,68 @@
+"$schema" = 'https://starship.rs/config-schema.json'
+
+# saltator: a quiet info line, then a bare prompt. Colors come from the palette below, which the theme
+# rewrites on every wallpaper change. Your previous starship.toml, if you had one: starship.pre-saltator.toml
+add_newline = true
+format = '$username$hostname$directory$git_branch$git_status$git_state$nix_shell$python$cmd_duration$line_break$character'
+
+palette = "saltator"
+# >>> saltator palette >>>
+[palettes.saltator]
+fg = "#96cdf8"
+bright = "#cae6ff"
+dim = "#8b9198"
+text = "#e0e3e8"
+alert = "#ffb4ab"
+# <<< saltator palette <<<
+
+[character]
+success_symbol = '[❯](bold fg)'
+error_symbol = '[❯](bold alert)'
+vimcmd_symbol = '[❮](bold bright)'
+
+# only over SSH
+[username]
+format = '[$user]($style)@'
+style_user = 'dim'
+style_root = 'bold alert'
+show_always = false
+
+[hostname]
+format = '[$hostname]($style) '
+ssh_only = true
+style = 'dim'
+
+[directory]
+style = 'bold text'
+read_only = ' '
+read_only_style = 'alert'
+format = '[$path]($style)[$read_only]($read_only_style) '
+truncation_length = 3
+truncate_to_repo = true
+
+[git_branch]
+symbol = ' '
+style = 'fg'
+format = '[$symbol$branch]($style) '
+
+[git_status]
+style = 'bright'
+format = '([$all_status$ahead_behind]($style) )'
+
+[git_state]
+style = 'bright'
+
+[nix_shell]
+style = 'dim'
+format = '[nix $name]($style) '
+
+[python]
+style = 'dim'
+format = '[(venv $virtualenv)]($style) '
+detect_extensions = []
+detect_files = []
+
+[cmd_duration]
+min_time = 2000
+style = 'dim'
+format = '[$duration]($style)'

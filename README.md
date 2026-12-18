@@ -51,6 +51,9 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 - **Cursor**: [Catppuccin](https://github.com/catppuccin/cursors)'s Frappé cursors; every theme change
   picks the one nearest your colors.
 - **fastfetch**: a config in the shell's style (your OS logo in two tones, bar-like meters) that follows the colors too.
+- **Terminal**: foot, fish and starship set up to match: a two-line prompt with git status, git and `ls`
+  abbreviations, zoxide and eza, all recolored with the wallpaper. Optional; your own `foot.ini` and
+  `starship.toml` are kept aside, and your `config.fish` is never touched.
   Your own `config.jsonc` is kept as `config.pre-saltator.jsonc` and comes back on uninstall.
 
 ![control panel](docs/panel.jpg)
@@ -127,6 +130,7 @@ and the last one, **go**, shows the whole plan before anything runs:
 | wallpapers | 6 generated pictures and/or 16 public-domain classics, see below |
 | font | Cozette, from its GitHub release |
 | cursor | Catppuccin Frappé cursors into `~/.local/share/icons`, recolored with the theme (or keep yours) |
+| terminal | foot + fish + starship configs, optionally fish as your login shell |
 | extras | visualizer, recording, OCR, QR, night light, brightness, lyrics, music player |
 
 AUR packages (Umbriel, a few extras) need `yay` or `paru`. Before it changes anything, the

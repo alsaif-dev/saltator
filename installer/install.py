@@ -159,6 +159,10 @@ PACKAGES = [
     ("fastfetch", "extras", "system info in the terminal, saltator-styled"),
     ("sptlrx-bin", "extras", "synced lyrics"),
     ("sddm", "sddm", "login screen"),
+    ("fish", "terminal", "shell, with saltator's abbreviations and colors"),
+    ("starship", "terminal", "prompt in saltator's colors"),
+    ("zoxide", "terminal", "cd that learns your folders"),
+    ("eza", "terminal", "ls with icons"),
 ]
 
 
@@ -190,7 +194,7 @@ VOID_NAMES = {
     "python-pillow": "python3-Pillow", "imagemagick": "ImageMagick", "networkmanager": "NetworkManager",
     "libpulse": "pulseaudio-utils", "glib2": "glib", "gtk3": "gtk+3", "noto-fonts": "noto-fonts-ttf",
     "tesseract": "tesseract-ocr", "tesseract-data-eng": "tesseract-ocr-eng",
-    "umbriel-git": None, "hyprland": None, "sptlrx-bin": None,
+    "umbriel-git": None, "hyprland": None, "sptlrx-bin": None, "fish": "fish-shell",
 }
 # what systemd + Arch's dependencies brought along: session plumbing, and headers to build Umbriel
 VOID_SESSION = ["dbus", "elogind", "polkit", "polkit-gnome", "pipewire", "alsa-pipewire", "mesa-dri", "xorg-server-xwayland",
@@ -201,7 +205,8 @@ VOID_BUILD = ["base-devel", "git", "meson", "ninja", "pkg-config", "wlroots0.20-
               "lcms2-devel", "libxcb-devel", "xcb-util-wm-devel", "jemalloc-devel", "hwids"]
 # commands that stand for a package the installer builds or downloads
 PROVIDES_CMD = {"umbriel-git": "umbriel", "sptlrx-bin": "sptlrx", "awww": "awww-daemon", "satty": "satty",
-                "wl-gammarelay-rs": "wl-gammarelay-rs", "spotify-player": "spotify_player", "mpvpaper": "mpvpaper"}
+                "wl-gammarelay-rs": "wl-gammarelay-rs", "spotify-player": "spotify_player", "mpvpaper": "mpvpaper",
+                "starship": "starship"}
 
 
 # Fedora names for PACKAGES; None = not in Fedora's repos (built, downloaded or from a COPR, see FEDORA_EXTRA)
@@ -212,7 +217,7 @@ FEDORA_NAMES = {
     "qt6-multimedia": "qt6-qtmultimedia", "tesseract-data-eng": "tesseract-langpack-eng",
     # not in Fedora: built from source (BUILDERS) or not offered (hyprland, polkit-gnome)
     "umbriel-git": None, "awww": None, "satty": None, "wl-gammarelay-rs": None, "spotify-player": None,
-    "mpvpaper": None, "sptlrx-bin": None, "hyprland": None, "polkit-gnome": None,
+    "mpvpaper": None, "sptlrx-bin": None, "hyprland": None, "polkit-gnome": None, "starship": None,
 }
 # a minimal Fedora (cloud / server / netinstall) lacks the desktop plumbing Workstation has
 FEDORA_SESSION = ["pipewire", "pipewire-pulseaudio", "xdg-desktop-portal", "xdg-desktop-portal-gtk",
@@ -381,6 +386,12 @@ class App:
                 "Catppuccin's Frappé cursors (github.com/catppuccin/cursors): on every",
                 "theme change saltator picks the one nearest your colors. Downloaded",
                 "into ~/.local/share/icons; your cursor setting comes back on uninstall.")),
+            Opt("terminal", "terminal", ["fish + configs", "configs only", "keep mine"], 0, desc=(
+                "foot, fish and starship set up saltator's way, recolored with every",
+                "wallpaper: git and ls abbreviations, a two-line prompt, zoxide, eza.",
+                "fish + configs also makes fish your login shell (asks your password).",
+                "Your foot.ini and starship.toml are kept as *.pre-saltator and come back",
+                "on uninstall; your config.fish is never touched.")),
             Opt("extras", "extras", ["include", "skip"], 0, desc=(
                 "Visualizer, recording, OCR, QR codes, night light, monitor",
                 "brightness, synced lyrics, a terminal music player and fastfetch",
@@ -409,6 +420,8 @@ class App:
             groups.add("hyprland")
         if self.on("extras"):
             groups.add("extras")
+        if self.opt("terminal").value in (0, 1):
+            groups.add("terminal")
         if self.on("sddm"):
             groups.add("sddm")
         pk = [p for p in PACKAGES if p[1] in groups]
@@ -488,6 +501,8 @@ class App:
                     ("wallpapers", ["6 generated + 16 classics", "6 generated", "16 classics", "none"][self.opt("walls").value]),
                     ("font", "cozette" if self.on("font") else "skipped"),
                     ("cursor", "catppuccin, follows the colors" if self.on("cursor") else "yours"),
+                    ("terminal", ["foot + fish + starship, fish as shell", "foot + fish + starship configs",
+                                  "yours"][self.opt("terminal").value]),
                     ("extras", "yes" if self.on("extras") else "no")]
             for k, v in plan:
                 out.append(fg(DIM) + k.ljust(12) + R + fg(FG) + v + R)
@@ -746,6 +761,26 @@ def get_sptlrx():
         note(f"couldn't get sptlrx ({e}); synced lyrics in the terminal won't work", B)
 
 
+def get_starship():
+    """Fedora has no starship package: the official static build from its GitHub release"""
+    try:
+        rel = json.load(urllib.request.urlopen(
+            urllib.request.Request("https://api.github.com/repos/starship/starship/releases/latest", headers=UA), timeout=20))
+        url = next(a["browser_download_url"] for a in rel["assets"]
+                   if a["name"] == "starship-x86_64-unknown-linux-musl.tar.gz")
+        os.makedirs(BUILD, exist_ok=True)
+        tgz = f"{BUILD}/starship.tar.gz"
+        urllib.request.urlretrieve(url, tgz)
+        with tarfile.open(tgz) as t:
+            os.makedirs(BIN, exist_ok=True)
+            with t.extractfile(t.getmember("starship")) as f, open(f"{BIN}/starship", "wb") as out:
+                shutil.copyfileobj(f, out)
+        os.chmod(f"{BIN}/starship", 0o755)
+        note(f"starship {rel.get('tag_name', '')} -> ~/.local/bin")
+    except Exception as e:
+        note(f"couldn't get starship ({e}); fish keeps its own prompt", B)
+
+
 def fedora_repos(app):
     """nothing extra yet: Fedora's own repos carry quickshell and matugen"""
 
@@ -790,6 +825,7 @@ BUILDERS = {
     "spotify-player": lambda: cargo_build("spotify-player", ["spotify_player"],
                                           ["alsa-lib-devel", "openssl-devel", "dbus-devel", "libxcb-devel"]),
     "mpvpaper": build_mpvpaper,
+    "starship": get_starship,
 }
 
 
@@ -908,6 +944,56 @@ def remove_fastfetch():
         if os.path.exists(f"{FF}/{f}"):
             os.remove(f"{FF}/{f}")
 KITTY_INC = "include saltator.conf"
+
+# (shipped file, where it goes, where yours is kept, a line only saltator's version has)
+TERM_FILES = [("foot.ini", f"{CONF}/foot/foot.ini", f"{CONF}/foot/foot.pre-saltator.ini", "foot, saltator's way"),
+              ("starship.toml", f"{CONF}/starship.toml", f"{CONF}/starship.pre-saltator.toml", ">>> saltator palette >>>")]
+FISH_CONF = f"{CONF}/fish/conf.d/saltator.fish"
+
+
+def install_terminal(app):
+    say("Terminal")
+    for name, dst, kept, mark in TERM_FILES:
+        cur = open(dst).read() if os.path.exists(dst) else ""
+        if mark in cur:
+            continue                       # already saltator's (with your edits): an update leaves it
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if cur and not os.path.exists(kept):
+            shutil.move(dst, kept)
+            note(f"your {name}: {kept.replace(HOME, '~')}")
+        shutil.copy2(f"{REPO}/config/terminal/{name}", dst)
+    os.makedirs(os.path.dirname(FISH_CONF), exist_ok=True)
+    shutil.copy2(f"{REPO}/config/terminal/saltator.fish", FISH_CONF)
+    note("foot.ini, starship.toml, fish conf.d/saltator.fish")
+    fish = shutil.which("fish")
+    if app.opt("terminal").value == 0 and fish:
+        try:
+            import pwd
+            shell = pwd.getpwuid(os.getuid()).pw_shell
+        except (KeyError, ImportError):
+            shell = ""
+        if os.path.basename(shell) != "fish":
+            if fish not in open("/etc/shells").read().split():
+                sh(["sudo", "sh", "-c", f"echo {fish} >> /etc/shells"])
+            user = os.environ.get("USER") or pwd.getpwuid(os.getuid()).pw_name
+            if sh(["sudo", "chsh", "-s", fish, user]):
+                note("fish is your login shell from your next login")
+            else:
+                note(f"couldn't change your shell; `chsh -s {fish}` does it", B)
+
+
+def remove_terminal():
+    for name, dst, kept, mark in TERM_FILES:
+        if os.path.exists(dst) and mark in open(dst).read():
+            os.remove(dst)
+            if os.path.exists(kept):
+                shutil.move(kept, dst)
+                note(f"your {name} is back")
+    for p in (FISH_CONF, f"{CONF}/fish/conf.d/saltator-colors.fish"):
+        if os.path.exists(p):
+            os.remove(p)
+    if os.path.basename(os.environ.get("SHELL", "")) == "fish":
+        note("your login shell is still fish; `chsh -s /bin/bash` switches back")
 
 
 def install_files(app, clean):
@@ -1253,6 +1339,8 @@ def do_install(app, clean=False):
     install_packages(app)
     if DISTRO == "void":
         void_setup(app)
+    if app.opt("terminal").value in (0, 1):
+        install_terminal(app)
     install_files(app, clean)
     install_compositors(app)
     if app.on("font"):
@@ -1326,6 +1414,7 @@ def do_uninstall(app, keep_settings=True):
               f"{CONF}/vesktop/themes/saltator-colors.theme.css"):
         if os.path.exists(p):
             os.remove(p)
+    remove_terminal()      # first: a foot.ini that comes back can still carry the include below
     remove_line(f"{CONF}/foot/foot.ini", FOOT_INC)
     remove_cursor()
     remove_fastfetch()
