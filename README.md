@@ -6,6 +6,8 @@
 
 built on [Quickshell](https://quickshell.org), for [Umbriel](https://github.com/noctalia-dev/umbriel) or [Hyprland](https://hyprland.org)
 
+![saltator recoloring itself from each wallpaper](docs/demo.gif)
+
 ![desktop](docs/desk.jpg)
 
 </div>
