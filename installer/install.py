@@ -155,6 +155,7 @@ PACKAGES = [
     ("ddcutil", "extras", "monitor brightness"),
     ("wl-gammarelay-rs", "extras", "night light"),
     ("spotify-player", "extras", "music in the terminal"),
+    ("fastfetch", "extras", "system info in the terminal, saltator-styled"),
     ("sptlrx-bin", "extras", "synced lyrics"),
     ("sddm", "sddm", "login screen"),
 ]
@@ -341,7 +342,8 @@ class App:
                 "Downloaded from its GitHub release into ~/.local/share/fonts.")),
             Opt("extras", "extras", ["include", "skip"], 0, desc=(
                 "Visualizer, recording, OCR, QR codes, night light, monitor",
-                "brightness, synced lyrics and a terminal music player.")),
+                "brightness, synced lyrics, a terminal music player and fastfetch",
+                "in saltator's colors (yours is kept as config.pre-saltator.jsonc).")),
         ]
         self.focus = 0          # sidebar row; len(opts) = the "go" row
         self.button = 0
@@ -776,6 +778,34 @@ def remove_line(path, line):
 
 
 FOOT_INC = "include=~/.config/foot/saltator.ini"
+FF = f"{CONF}/fastfetch"
+
+
+def setup_fastfetch():
+    """config.jsonc -> saltator.jsonc (gen.py rewrites that one on every theme); yours is kept aside"""
+    os.makedirs(FF, exist_ok=True)
+    cur = f"{FF}/config.jsonc"
+    if os.path.islink(cur) and os.readlink(cur) == "saltator.jsonc":
+        return
+    if os.path.exists(cur) and not os.path.exists(f"{FF}/config.pre-saltator.jsonc"):
+        shutil.move(cur, f"{FF}/config.pre-saltator.jsonc")
+        note("your fastfetch config: ~/.config/fastfetch/config.pre-saltator.jsonc")
+    elif os.path.lexists(cur):
+        os.remove(cur)
+    os.symlink("saltator.jsonc", cur)
+    note("fastfetch: ~/.config/fastfetch/config.jsonc -> saltator.jsonc")
+
+
+def remove_fastfetch():
+    cur = f"{FF}/config.jsonc"
+    if os.path.islink(cur) and os.readlink(cur) == "saltator.jsonc":
+        os.remove(cur)
+        if os.path.exists(f"{FF}/config.pre-saltator.jsonc"):
+            shutil.move(f"{FF}/config.pre-saltator.jsonc", cur)
+            note("fastfetch: your old config.jsonc is back")
+    for f in ("saltator.jsonc", "saltator-logo.txt"):
+        if os.path.exists(f"{FF}/{f}"):
+            os.remove(f"{FF}/{f}")
 KITTY_INC = "include saltator.conf"
 
 
@@ -823,6 +853,7 @@ def install_files(app, clean):
             os.makedirs(os.path.dirname(cava), exist_ok=True)
             open(cava, "w").write("[color]\ntheme = 'saltator'\n")
         os.makedirs(f"{CONF}/spotify-player", exist_ok=True)
+        setup_fastfetch()
 
 
 def install_compositors(app):
@@ -1079,6 +1110,7 @@ def do_uninstall(app, keep_settings=True):
         if os.path.exists(p):
             os.remove(p)
     remove_line(f"{CONF}/foot/foot.ini", FOOT_INC)
+    remove_fastfetch()
     for rc in (f"{HOME}/.profile", f"{HOME}/.bash_profile"):
         remove_line(rc, PROFILE_LINE)
     if os.path.exists(FISH_PATH):
