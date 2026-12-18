@@ -6,7 +6,7 @@
 
 built on [Quickshell](https://quickshell.org), for [Umbriel](https://github.com/noctalia-dev/umbriel) or [Hyprland](https://hyprland.org)
 
-![desktop](docs/desktop.png)
+![desktop](docs/desk.png)
 
 </div>
 
