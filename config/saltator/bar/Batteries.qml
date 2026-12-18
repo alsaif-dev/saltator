@@ -6,12 +6,32 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.UPower
 import Quickshell.Bluetooth
+import Quickshell.Io
 
 Singleton {
     id: bat
 
     property int tick: 0
-    Timer { interval: 60000; running: true; repeat: true; onTriggered: bat.tick++ }
+    Timer { interval: 60000; running: true; repeat: true; triggeredOnStart: true; onTriggered: { bat.tick++; hid.running = true; } }
+
+    // wireless devices that only tell their own apps (MCHOSE mice / headsets, 2.4G keyboard dongles):
+    // ~/.config/saltator/hidbattery.py asks them the way those apps do
+    property var hidDevices: []
+    property var denied: []          // found, but the udev rule isn't installed yet
+    Process {
+        id: hid
+        command: ["python3", "-I", Theme.home + "/.config/saltator/hidbattery.py"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse(text);
+                    bat.hidDevices = d.devices || [];
+                    bat.denied = d.denied || [];
+                } catch (e) {}
+            }
+        }
+    }
+    function refresh() { hid.running = true; }
 
     // short tag per device kind (UPower's type names)
     function kindOf(type, laptop) {
@@ -68,6 +88,11 @@ Singleton {
                 pct: bat.pctOf(d.battery),
                 charging: false, full: false, time: "",
             });
+        }
+        for (const h of bat.hidDevices) {
+            if (h.pct === undefined || out.some(o => o.name.toLowerCase() === h.name.toLowerCase())) continue;
+            out.push({ id: h.id, name: h.name, kind: h.kind, laptop: false, pct: h.pct,
+                       charging: !!h.charging, full: !!h.full, time: h.asleep ? "asleep, last reading" : "" });
         }
         // test devices for screenshots: SALTATOR_FAKE_BATTERIES='[{"name":"MX Master","kind":"MOUSE","pct":12}]'
         try {

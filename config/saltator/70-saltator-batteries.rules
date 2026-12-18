@@ -1,0 +1,17 @@
+# saltator: let the logged-in user ask wireless devices for their battery level (hidbattery.py).
+# Only the vendor channels that answer battery questions, never a keyboard's key-input channel.
+# Installed to /etc/udev/rules.d/ by the installer; the name sorts before 73-seat-late.rules so
+# TAG+="uaccess" takes effect (GROUP input covers systems without logind, e.g. Void).
+SUBSYSTEM!="hidraw", GOTO="saltator_batteries_end"
+IMPORT{builtin}="usb_id"
+
+# MCHOSE mice (L7 / M7 / A7 / K7 receivers and cables): the vendor interface (FF01 / FF0B)
+ENV{ID_USB_VENDOR_ID}=="5253", ENV{ID_USB_INTERFACE_NUM}=="02", TAG+="uaccess", GROUP="input", MODE="0660"
+ENV{ID_USB_VENDOR_ID}=="3837", ENV{ID_USB_MODEL_ID}=="100[1abc9]|1012", ENV{ID_USB_INTERFACE_NUM}=="02", TAG+="uaccess", GROUP="input", MODE="0660"
+# MCHOSE headsets (V9 Turbo / Turbo+, X9, V9 / V9 Pro / S9 Pro / G9 Pro)
+ENV{ID_USB_VENDOR_ID}=="3837", ENV{ID_USB_MODEL_ID}=="600a|600d|6009|6045", TAG+="uaccess", GROUP="input", MODE="0660"
+ENV{ID_USB_VENDOR_ID}=="291d", ENV{ID_USB_MODEL_ID}=="385d", TAG+="uaccess", GROUP="input", MODE="0660"
+# keyboards on the shared "Wireless 2.4G Dongle": its raw HID interface (FF60) only
+ENV{ID_USB_VENDOR_ID}=="36b0", ENV{ID_USB_MODEL_ID}=="3002", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess", GROUP="input", MODE="0660"
+
+LABEL="saltator_batteries_end"

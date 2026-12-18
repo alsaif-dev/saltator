@@ -90,11 +90,19 @@ PanelWindow {
             }
 
             T {
-                visible: Batteries.devices.length === 0
+                visible: Batteries.devices.length === 0 && Batteries.denied.length === 0
                 width: parent.width
                 wrapMode: Text.WordWrap
                 raw: "no batteries found. wireless mice, keyboards, gamepads and headsets show up here once they report one."
                 color: Theme.c.dim
+            }
+            // found, but not allowed to ask them yet
+            T {
+                visible: Batteries.denied.length > 0
+                width: parent.width
+                wrapMode: Text.WordWrap
+                raw: "found " + Batteries.denied.join(", ") + ". run `saltator battery-access` once (asks for your password) to read their batteries."
+                color: Theme.c.bright
             }
 
             Repeater {

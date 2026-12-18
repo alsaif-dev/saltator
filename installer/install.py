@@ -1117,6 +1117,23 @@ def remove_cursor():
         os.remove(CURSOR_DEFAULT)
 
 
+BATTERY_RULE = "/etc/udev/rules.d/70-saltator-batteries.rules"
+
+
+def install_battery_rule():
+    """lets the battery widget ask MCHOSE mice / headsets and 2.4G keyboard dongles (hidbattery.py)"""
+    src = f"{CONF}/saltator/70-saltator-batteries.rules"
+    if not os.path.exists(src):
+        return
+    if os.path.exists(BATTERY_RULE) and open(BATTERY_RULE).read() == open(src).read():
+        return
+    say("Battery access")
+    if sh(["sudo", "install", "-m", "644", src, BATTERY_RULE]):
+        sh(["sudo", "udevadm", "control", "--reload"])
+        sh(["sudo", "udevadm", "trigger", "--subsystem-match=hidraw", "--action=change"])
+        note("wireless mice / headsets / keyboards can report their battery to the bar")
+
+
 def screen_size():
     for line in run(["sh", "-c", "cat /sys/class/drm/*/modes 2>/dev/null | head -1"]).stdout.splitlines():
         m = re.match(r"(\d+)x(\d+)", line)
@@ -1247,6 +1264,7 @@ def do_install(app, clean=False):
     first_theme()
     if app.on("sddm"):
         install_sddm()
+    install_battery_rule()
     app.refresh()
     print()
     say(f"Done in {time.time() - t0:.0f}s", GREEN)
@@ -1311,6 +1329,8 @@ def do_uninstall(app, keep_settings=True):
     remove_line(f"{CONF}/foot/foot.ini", FOOT_INC)
     remove_cursor()
     remove_fastfetch()
+    if os.path.exists(BATTERY_RULE):
+        sh(["sudo", "rm", "-f", BATTERY_RULE])
     for rc in (f"{HOME}/.profile", f"{HOME}/.bash_profile"):
         remove_line(rc, PROFILE_LINE)
     if os.path.exists(FISH_PATH):

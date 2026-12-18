@@ -34,7 +34,11 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 - **Notifications**: popups, history, do not disturb. The shell is the notification server.
 - **Batteries**: the bar's battery widget covers the laptop and every wireless mouse, keyboard, gamepad
   or headset that reports a battery (UPower and Bluetooth); click it for each device's level. Also a
-  desktop card.
+  desktop card. Devices that only tell their own app are asked directly: MCHOSE mice and headsets,
+  keyboards on the generic "Wireless 2.4G Dongle" (36b0:3002, VIA or PMO firmware), and any headset
+  [HeadsetControl](https://github.com/Sapd/HeadsetControl) knows, if it's installed. The installer adds
+  a udev rule for that (only those devices' vendor channels, never a keyboard's typing); on an existing
+  install run `saltator battery-access` once.
 - **Settings** (`Super+,`): change any keybind by pressing the new keys (KDE-style, conflicts are caught),
   add your own shortcuts, and set pointer speed, acceleration, scrolling, key repeat and layouts.
   Umbriel only; your changes survive saltator updates.
@@ -204,6 +208,8 @@ saltator on | off                                  switch to saltator / back to 
 [Quickshell](https://quickshell.org) · [Umbriel](https://github.com/noctalia-dev/umbriel) ·
 [Hyprland](https://hyprland.org) · [Cozette](https://github.com/the-moonwitch/Cozette) ·
 [awww](https://github.com/LGFae/awww) · [Catppuccin cursors](https://github.com/catppuccin/cursors) · [matugen](https://github.com/InioX/matugen) ·
-[lrclib](https://lrclib.net) for lyrics.
+[lrclib](https://lrclib.net) for lyrics. Battery protocols from
+[mchose-linux](https://github.com/alexfrih/mchose-linux), [mchosectl](https://github.com/emanoelqueiroz/mchosectl)
+and [Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor).
 
 MIT license.

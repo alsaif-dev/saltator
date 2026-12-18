@@ -300,7 +300,7 @@ ShellRoot {
                     // widgets with nothing to show drop out of their zone (no empty gap)
                     function shown(key) {
                         if (key === "media") return Theme.settings.show_media !== false && root.player !== null && !!root.player.trackTitle;
-                        if (key === "battery") return Batteries.devices.length > 0;
+                        if (key === "battery") return Batteries.devices.length > 0 || Batteries.denied.length > 0;
                         return true;
                     }
                     function widget(key) {
@@ -432,7 +432,7 @@ ShellRoot {
                             id: batLbl
                             readonly property var d: Batteries.primary
                             readonly property int more: Batteries.devices.length - 1
-                            raw: !d ? "" : (d.laptop ? "BAT" : d.kind) + " " + d.pct + "%" + (d.charging ? "+" : "")
+                            raw: !d ? (Batteries.denied.length ? "BAT ?" : "") : (d.laptop ? "BAT" : d.kind) + " " + d.pct + "%" + (d.charging ? "+" : "")
                                  + (more > 0 ? " ·" + more : "")
                             color: Batteries.low.length ? Theme.c.bright : Theme.c.fg
                             font.bold: Batteries.low.length > 0

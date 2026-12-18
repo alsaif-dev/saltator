@@ -326,10 +326,12 @@ Item {
             title: "BATTERIES"
             readonly property var devs: Batteries.devices
             GradText {
-                visible: batCard.devs.length === 0
+                visible: batCard.devs.length === 0 || Batteries.denied.length > 0
                 width: parent.width
                 wrapMode: Text.WordWrap
-                raw: "nothing with a battery right now"
+                raw: Batteries.denied.length
+                    ? "found " + Batteries.denied.join(", ") + ": run `saltator battery-access` once to read them"
+                    : "nothing with a battery right now"
                 font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
             }
             Repeater {
