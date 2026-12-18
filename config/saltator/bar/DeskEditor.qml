@@ -281,8 +281,8 @@ PanelWindow {
                         if (sizing) {
                             const s = card.scale;
                             const r = v => ed.snap ? Math.round(v / 10) * 10 : Math.round(v);
-                            slot.dragW = Math.max(60, Math.min(2400, r(w0 + (p.x - grab.x) / s)));
-                            slot.dragH = Math.max(40, Math.min(1600, r(h0 + (p.y - grab.y) / s)));
+                            slot.dragW = Math.max(Theme.deskInfo(card.key).minW ?? 60, Math.min(2400, r(w0 + (p.x - grab.x) / s)));
+                            slot.dragH = Math.max(Theme.deskInfo(card.key).minH ?? 40, Math.min(1600, r(h0 + (p.y - grab.y) / s)));
                             return;
                         }
                         slot.dragX = Math.max(0, Math.min(ed.width - slot.width, ed.snapV(p.x - grab.x)));
@@ -331,8 +331,8 @@ PanelWindow {
                             const p = mapToItem(stage, m.x, m.y);
                             const s = card.scale;
                             const r = v => ed.snap ? Math.round(v / 10) * 10 : Math.round(v);
-                            slot.dragW = Math.max(60, Math.min(2400, r(w0 + (p.x - start.x) / s)));
-                            slot.dragH = Math.max(40, Math.min(1600, r(h0 + (p.y - start.y) / s)));
+                            slot.dragW = Math.max(Theme.deskInfo(card.key).minW ?? 60, Math.min(2400, r(w0 + (p.x - start.x) / s)));
+                            slot.dragH = Math.max(Theme.deskInfo(card.key).minH ?? 40, Math.min(1600, r(h0 + (p.y - start.y) / s)));
                         }
                         onReleased: {
                             if (!isNaN(slot.dragW))

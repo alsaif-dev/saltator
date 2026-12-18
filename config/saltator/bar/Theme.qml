@@ -58,7 +58,17 @@ Singleton {
         return !o || o === "all" || o === name || !Quickshell.screens.some(s => s.name === o);
     }
     readonly property string barStyle: ["islands", "pills"].includes(settings.bar_style) ? settings.bar_style : "strip"
-    readonly property int barThick: vertical ? 50 : 26   // bar height, or width when it's on a side
+    readonly property int barThick: 26   // bar height, or width on a side (same both ways)
+    // side bar text: one word per line, long ones split at . : (18.12 -> 18/12, VOL 80% -> VOL/80%), max 4 chars
+    function stackText(s) {
+        const out = [];
+        for (const w of String(s).split(" ").filter(x => x)) {
+            if (w.length <= 4) { out.push(w); continue; }
+            const parts = w.split(/[.:]/).filter(x => x);
+            for (const p of parts.length > 1 ? parts : [w]) out.push(p.slice(0, 4));
+        }
+        return out.join("\n");
+    }
     // desktop cards measure x from the screen edge they're anchored to; a side bar on that edge pushes them in
     function sideOff(ax) { return (barPos === "left" && !ax) || (barPos === "right" && ax) ? barThick + barGap : 0; }
     readonly property bool floating: !!settings.bar_floating
@@ -94,6 +104,7 @@ Singleton {
         { key: "cava", cat: "media", w: 300, h: 162, name: "Visualizer", desc: "blocky cava bars" },
         { key: "cava", cat: "media", w: 300, h: 162, name: "Bare visualizer", desc: "just the bars, no card behind them", preset: { frame: false } },
         { key: "stats", cat: "system", w: 300, name: "System", desc: "cpu ram temp disk meters" },
+        { key: "activity", cat: "system", w: 580, minW: 580, minH: 200, name: "Activity", desc: "pfp + a year of PC time or github" },
     ]
     readonly property var deskCats: [
         { key: "time", name: "TIME & TEXT" },

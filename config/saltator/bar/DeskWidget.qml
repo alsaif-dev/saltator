@@ -2,6 +2,7 @@
 // ctx = the screen's Desktop scope (player, lyrics, cava bars, clock), inst = its desktop_widgets entry
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Mpris
 
 Item {
@@ -12,11 +13,12 @@ Item {
     property bool editing: false
     readonly property string key: inst.key ?? ""
     readonly property bool frame: inst.frame ?? true
-    readonly property int h: inst.h || (Theme.deskInfo(key).h ?? 0)
+    readonly property int h: inst.h ? Math.max(inst.h, Theme.deskInfo(key).minH ?? 0) : (Theme.deskInfo(key).h ?? 0)
     // cards with nothing to show (no player, no lyrics) hide; the editor keeps a placeholder
     readonly property bool shown: !!loader.item && loader.item.shown
 
-    width: inst.w || 300
+    // some cards break below a size (activity grid): never narrower than minW
+    width: Math.max(inst.w || 300, Theme.deskInfo(key).minW ?? 0)
     implicitHeight: loader.item ? loader.item.implicitHeight : 0
     scale: inst.scale || 1
     transformOrigin: Item.TopLeft
@@ -26,7 +28,7 @@ Item {
     Loader {
         id: loader
         width: parent.width
-        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText })[dw.key] ?? null
+        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity })[dw.key] ?? null
     }
 
     // bordered card like the popups, with a spaced heading
@@ -538,4 +540,208 @@ Item {
         }
     }
     // ---- text: one line (wraps) of the user's own words, edited in the edit toolbar
+
+    // ---- activity: the date popup's pfp + year grid as a card; cells shrink to the card's width
+    Component {
+        id: cActivity
+        Card {
+            id: act
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+
+            readonly property string source: Theme.settings.activity_source === "github" ? "github" : "local"
+            readonly property string ghUser: Theme.settings.activity_github || ""
+            property var data_: null
+            property string hover: ""
+            readonly property var weeks: data_?.weeks ?? []
+            readonly property string avatar: source === "github" ? (data_?.avatar ?? "") : (Theme.settings.activity_avatar || "")
+            readonly property string who: source === "github" ? (ghUser || "github") : (Quickshell.env("USER") || "me")
+            // grid geometry from the width: day labels only when there's room for them
+            readonly property int lpad: width >= 420 ? 30 : 0
+            readonly property real step: Math.max(2, (width - 2 * pad - lpad) / 53)
+            readonly property real cell: Math.max(1.5, step * 0.8)
+
+            function reload() {
+                if (source === "github" && !ghUser) { data_ = null; return; }
+                actProc.command = ["python3", "-I", Theme.home + "/.config/saltator/activity.py", source, ghUser];
+                actProc.running = true;
+            }
+            Component.onCompleted: reload()
+            onSourceChanged: { data_ = null; reload(); }
+            onGhUserChanged: { data_ = null; reload(); }
+
+            function mix(a, b, t) { a = Qt.color(a); b = Qt.color(b); return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1); }
+            function levelColor(l) {
+                return l <= 0 ? Theme.c.bg_alt : mix(Theme.c.dim, l >= 4 ? Theme.c.bright : Theme.c.fg, (l - 1) / 3 * 0.85 + 0.15);
+            }
+            function hm(min) { const h = Math.floor(min / 60), m = min % 60; return h ? h + "h" + (m ? " " + m + "m" : "") : m + "m"; }
+            function amount(n) {
+                return source === "local" ? (n ? hm(n) + " on" : "off") : (n ? n : "no") + " contribution" + (n === 1 ? "" : "s");
+            }
+            readonly property string summary: !data_ ? (source === "github" && !ghUser ? "set a github user in the date popup" : "loading...")
+                : data_.error ? data_.error
+                : source === "local" ? Math.round(data_.total / 60) + "h of PC time in the last year"
+                : data_.total + " contributions in the last year"
+            readonly property var months: {
+                const out = [];
+                const minCols = Math.ceil(28 / step);
+                let prev = -1, lastCol = -99;
+                for (let w = 0; w < weeks.length; w++) {
+                    const c = weeks[w][0];
+                    if (!c) continue;
+                    const m = Number(c.d.slice(5, 7));
+                    if (m !== prev && w - lastCol >= minCols) { out.push({ col: w, name: Qt.locale("en_US").monthName(m - 1, Locale.ShortFormat) }); lastCol = w; }
+                    prev = m;
+                }
+                return out;
+            }
+
+            Process {
+                id: actProc
+                stdout: StdioCollector {
+                    onStreamFinished: { try { act.data_ = JSON.parse(text); } catch (e) { act.data_ = { error: "bad data" }; } }
+                }
+            }
+            // PC time grows through the day; github is cached 1h by activity.py
+            Timer { interval: 30 * 60 * 1000; running: true; repeat: true; onTriggered: act.reload() }
+
+            // header: pfp, name, total
+            Item {
+                width: parent.width
+                height: 44
+                Rectangle {
+                    id: actPfp
+                    width: 44; height: 44
+                    color: Theme.c.bg_alt
+                    border.width: 2
+                    border.color: Theme.c.fg
+                    Image {
+                        id: actImg
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        source: act.avatar ? "file://" + act.avatar : ""
+                        sourceSize.width: 84
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
+                    }
+                    GradText {
+                        visible: actImg.status !== Image.Ready
+                        anchors.centerIn: parent
+                        raw: act.who.charAt(0).toUpperCase()
+                        font.family: Theme.font; font.pixelSize: 20; font.bold: true
+                        color: Theme.c.fg
+                    }
+                }
+                Column {
+                    anchors.left: actPfp.right; anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.verticalCenter: actPfp.verticalCenter
+                    spacing: 3
+                    GradText { raw: act.who; font.family: Theme.font; font.pixelSize: 20; font.bold: true; color: Theme.c.fg }
+                    GradText {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        raw: act.summary
+                        font.family: Theme.font; font.pixelSize: 13
+                        color: act.data_?.error ? Theme.c.bright : Theme.c.mid
+                    }
+                }
+            }
+
+            // the grid
+            Item {
+                id: actGraph
+                readonly property int gtop: act.months.length && act.step >= 6 ? 18 : 0
+                width: parent.width
+                height: gtop + 6 * act.step + act.cell
+                Repeater {
+                    model: actGraph.gtop ? act.months : []
+                    GradText {
+                        required property var modelData
+                        x: act.lpad + modelData.col * act.step
+                        raw: modelData.name
+                        font.family: Theme.font; font.pixelSize: 13
+                        color: Theme.c.mid
+                    }
+                }
+                Repeater {
+                    model: act.lpad ? [[1, "Mon"], [3, "Wed"], [5, "Fri"]] : []
+                    GradText {
+                        required property var modelData
+                        y: actGraph.gtop + modelData[0] * act.step + (act.cell - height) / 2
+                        raw: modelData[1]
+                        font.family: Theme.font; font.pixelSize: 13
+                        color: Theme.c.mid
+                    }
+                }
+                Repeater {
+                    model: act.weeks.length
+                    Item {
+                        id: actWk
+                        required property int index
+                        x: act.lpad + index * act.step
+                        y: actGraph.gtop
+                        Repeater {
+                            model: act.weeks[actWk.index]
+                            Rectangle {
+                                required property var modelData
+                                required property int index
+                                y: index * act.step
+                                width: act.cell; height: act.cell
+                                visible: modelData !== null
+                                color: act.levelColor(modelData?.l ?? 0)
+                                border.width: dayHover.containsMouse ? 1 : 0
+                                border.color: Theme.c.bright
+                                MouseArea {
+                                    id: dayHover
+                                    anchors.fill: parent
+                                    enabled: !act.editing
+                                    hoverEnabled: true
+                                    onContainsMouseChanged: {
+                                        if (containsMouse && parent.modelData)
+                                            act.hover = act.amount(parent.modelData.n) + " on "
+                                                + Qt.formatDate(new Date(parent.modelData.d + "T12:00:00"), "ddd d MMM yyyy");
+                                        else if (!containsMouse) act.hover = "";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // footer: hovered day, legend
+            Item {
+                width: parent.width
+                height: 16
+                GradText {
+                    x: act.lpad
+                    width: parent.width - x - legend.width - 8
+                    elide: Text.ElideRight
+                    raw: act.hover
+                    font.family: Theme.font; font.pixelSize: 13
+                    color: Theme.c.mid
+                }
+                Row {
+                    id: legend
+                    anchors.right: parent.right
+                    spacing: 3
+                    GradText { raw: "less "; font.family: Theme.font; font.pixelSize: 13; color: Theme.c.mid }
+                    Repeater {
+                        model: 5
+                        Rectangle {
+                            required property int index
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 11; height: 11
+                            color: act.levelColor(index)
+                        }
+                    }
+                    GradText { raw: " more"; font.family: Theme.font; font.pixelSize: 13; color: Theme.c.mid }
+                }
+            }
+        }
+    }
 }

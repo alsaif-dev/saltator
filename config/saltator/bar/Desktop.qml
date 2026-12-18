@@ -199,7 +199,7 @@ Scope {
                 const it = deskRep.itemAt(i);
                 if (it?.shown) heights[it.inst.id] = Math.round(it.height * it.scale);
             }
-            const est = { clock: 140, calendar: 182, stats: 128, media: 165, lyrics: 302, cava: 162, text: 80 };
+            const est = { clock: 140, calendar: 182, stats: 128, media: 165, lyrics: 302, cava: 162, text: 80, activity: 190 };
             const y = [40, 40];
             Theme.setDeskList(Theme.deskList.map(w => {
                 const out = Object.assign({}, w, { y: y[w.ax] });

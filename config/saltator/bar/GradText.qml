@@ -28,7 +28,9 @@ Text {
     // glitch burst: a few light-shade characters, same brightness, the text stays in place. only in windows that
     // say glitchZone (the bar, desktop widgets), never in settings / popups / editors
     readonly property bool glitched: Theme.glitchOn && !!QsWindow.window?.glitchZone && Theme.glitchHit(raw)
-    readonly property string shown: glitched ? Theme.glitchText(raw) : raw
+    // stack: one word per line (side bar)
+    property bool stack: false
+    readonly property string shown: glitched ? Theme.glitchText(raw) : stack ? Theme.stackText(raw) : raw
     text: graded ? Theme.gradient(shown, span, gradAny ? color : "") : shown
     textFormat: graded ? Text.StyledText : Text.PlainText
 }

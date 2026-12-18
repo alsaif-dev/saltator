@@ -24,8 +24,8 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 - **Wallpaper picker** (`Super+Shift+W`): 19 palettes or colors from the picture, duotone or original,
   animated wallpapers through mpvpaper.
 - **Desktop widgets**: clock, calendar with tasks and holidays, system meters, now playing, synced
-  lyrics, visualizer. Free placement: right-click the desktop → edit widgets.
-- **Date popup**: click the date in the bar for a year of activity as a contribution grid, either
+  lyrics, visualizer, activity grid. Free placement: right-click the desktop → edit widgets.
+- **Date popup**: click the date / clock in the bar for a year of activity as a contribution grid, either
   your PC time or any GitHub user's graph, with your picture.
 - **Lock screen**, idle lock and screen-off, lock on suspend. All done in Quickshell (no hypridle /
   hyprlock).

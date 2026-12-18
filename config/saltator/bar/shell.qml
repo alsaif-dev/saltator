@@ -137,15 +137,35 @@ ShellRoot {
     component Label: GradText {
         property var action: null
         // side bar: no wider than the bar, cut with …
-        width: Theme.vertical ? Math.min(implicitWidth, Theme.barThick - 6) : implicitWidth
-        elide: Theme.vertical ? Text.ElideRight : Text.ElideNone
+        // side bar: words stacked, centered in the bar's width
+        stack: Theme.vertical
+        horizontalAlignment: Text.AlignHCenter
+        width: implicitWidth
+        elide: Text.ElideNone
         font.family: Theme.font
         font.pixelSize: 13
         color: Theme.c.fg
+        // wide = a big button: the hit area reaches 12px out along the bar and the bar's full thickness
+        property bool wide: false
+        readonly property real padAlong: wide ? 12 : 3
+        readonly property real padAcross: wide ? Math.max(3, ((Theme.vertical ? Theme.barThick : 26) - (Theme.vertical ? width : height)) / 2) : 3
+        Rectangle {
+            visible: parent.wide && hitArea.containsMouse
+            anchors.top: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width + 4
+            height: 2
+            color: Theme.c.bright
+        }
         MouseArea {
+            id: hitArea
             anchors.fill: parent
-            anchors.margins: -3
+            anchors.leftMargin: -(Theme.vertical ? parent.padAcross : parent.padAlong)
+            anchors.rightMargin: -(Theme.vertical ? parent.padAcross : parent.padAlong)
+            anchors.topMargin: -(Theme.vertical ? parent.padAlong : parent.padAcross)
+            anchors.bottomMargin: -(Theme.vertical ? parent.padAlong : parent.padAcross)
             enabled: parent.action !== null
+            hoverEnabled: parent.wide
             cursorShape: Qt.PointingHandCursor
             onClicked: parent.action()
         }
@@ -242,7 +262,17 @@ ShellRoot {
 
                     readonly property var mine: root.workspaces.filter(w => w.output === scope.modelData.name)
                     readonly property int count: Math.max(5, ...mine.map(w => w.index))
-                    readonly property var zones: Theme.layout("bar_layout")
+                    // date right before clock (horizontal bar) = one "datetime" button: one hover, one click
+                    readonly property var zones: {
+                        const l = Theme.layout("bar_layout"), out = {};
+                        for (const z of Object.keys(l)) {
+                            const list = (l[z] || []).slice();
+                            const i = list.indexOf("date");
+                            if (!Theme.vertical && i >= 0 && list[i + 1] === "clock") list.splice(i, 2, "datetime");
+                            out[z] = list;
+                        }
+                        return out;
+                    }
                     // status blocks fill the bar's height themselves (no padding around them)
                     readonly property var flush: ["vol", "net", "bt", "panel", "launcher", "lock"]
                     readonly property bool pills: Theme.barStyle === "pills"
@@ -269,7 +299,7 @@ ShellRoot {
                     }
                     function widget(key) {
                         return ({
-                            workspaces: cWorkspaces, media: cMedia, date: cDate, clock: cClock,
+                            workspaces: cWorkspaces, media: cMedia, date: cDate, clock: cClock, datetime: cDateTime,
                             cpu: cCpu, ram: cRam, temp: cTemp, disk: cDisk, battery: cBattery, uptime: cUptime,
                             tray: cTray, notifs: cNotifs, vol: cVol, net: cNet, bt: cBt,
                             launcher: cLauncher, lock: cLock, panel: cPanel,
@@ -342,6 +372,7 @@ ShellRoot {
                         Label {
                             id: dateLbl
                             raw: Qt.formatDateTime(clock.date, Theme.vertical ? "dd.MM" : Theme.settings.date_format || "dd.MM.yyyy")
+                            wide: true
                             // pfp + activity grid (ActivityPopup)
                             action: () => {
                                 const p = dateLbl.mapToItem(null, dateLbl.width / 2, dateLbl.height / 2);
@@ -349,7 +380,34 @@ ShellRoot {
                             }
                         }
                     }
-                    Component { id: cClock; Label { raw: Qt.formatDateTime(clock.date, Theme.settings.clock_seconds && !Theme.vertical ? "HH:mm:ss" : "HH:mm") } }
+                    // date | clock as one button; in the center zone the popup opens from the bar's middle
+                    Component {
+                        id: cDateTime
+                        Label {
+                            id: dtLbl
+                            raw: Qt.formatDateTime(clock.date, Theme.settings.date_format || "dd.MM.yyyy")
+                                + (Theme.barStyle === "strip" ? "   |   " : "  ")
+                                + Qt.formatDateTime(clock.date, Theme.settings.clock_seconds ? "HH:mm:ss" : "HH:mm")
+                            wide: true
+                            action: () => {
+                                const p = dtLbl.mapToItem(null, dtLbl.width / 2, dtLbl.height / 2);
+                                actPopup.openAt(bar, p.x);
+                            }
+                        }
+                    }
+                    Component {
+                        id: cClock
+                        Label {
+                            id: clockLbl
+                            raw: Qt.formatDateTime(clock.date, Theme.settings.clock_seconds && !Theme.vertical ? "HH:mm:ss" : "HH:mm")
+                            wide: true
+                            // same popup as the date
+                            action: () => {
+                                const p = clockLbl.mapToItem(null, clockLbl.width / 2, clockLbl.height / 2);
+                                actPopup.openAt(bar, Theme.vertical ? p.y : p.x);
+                            }
+                        }
+                    }
                     Component { id: cCpu; Label { raw: "CPU " + SysInfo.cpu + "%"; action: () => Quickshell.execDetached(["foot", "--app-id", "saltator-btop", "btop"]) } }
                     Component { id: cRam; Label { raw: "RAM " + SysInfo.ramUsed.toFixed(1) + "G"; action: () => Quickshell.execDetached(["foot", "--app-id", "saltator-btop", "btop"]) } }
                     Component {
@@ -368,7 +426,7 @@ ShellRoot {
                     Component {
                         id: cTray
                         Grid {
-                            columns: Theme.vertical ? 2 : Math.max(1, trayRep.count)
+                            columns: Theme.vertical ? 1 : Math.max(1, trayRep.count)
                             spacing: 4
                             Repeater {
                                 id: trayRep
@@ -428,14 +486,15 @@ ShellRoot {
                         signal wheel(int delta)
                         readonly property bool active: Theme.open === "panel" && Theme.output === scope.modelData.name
                             && (tab === "" || Theme.panelTab === tab)
-                        height: Theme.vertical ? 24 : Theme.barThick
+                        height: Theme.vertical ? statusText.implicitHeight + 8 : Theme.barThick
                         width: Theme.vertical ? Theme.barThick - (bar.pills ? 4 : 0) : statusText.implicitWidth + 20
                         color: active ? Theme.c.fg : "transparent"
                         GradText {
                             id: statusText
                             anchors.centerIn: parent
-                            width: Theme.vertical ? Math.min(implicitWidth, parent.width - 4) : implicitWidth
-                            elide: Text.ElideRight
+                            width: implicitWidth
+                            stack: Theme.vertical
+                            horizontalAlignment: Text.AlignHCenter
                             raw: status.text
                             font.family: Theme.font
                             font.pixelSize: 13
