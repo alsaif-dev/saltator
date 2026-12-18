@@ -278,43 +278,16 @@ def resolve_hue(path, hue_arg):
         return resolve_hue(path, "auto")
 
 
-# the installer's pixel bird, 2x: one source pixel = two solid cells. # ink, b beak, o eye (hole), | legs, = branch
-BIRD = [
-    "....###.....",
-    "..b#o###....",
-    "....######..",
-    ".....#######",
-    "......###..#",
-    "......|.|...",
-    "============",
-]
-
-
 def fastfetch_theme(p):
-    """~/.config/fastfetch/saltator.jsonc + saltator-logo.txt (the installer points config.jsonc at it)"""
-    slot = {"#": "$1", "b": "$2", "|": "$3", "=": "$3"}
-    logo = []
-    for row in BIRD:
-        line, cur = "", None
-        for ch in row:
-            c = slot.get(ch)
-            if c is None:
-                line += "  "
-                continue
-            if c != cur:
-                line += c
-                cur = c
-            line += "\u2588\u2588"
-        logo.append(line.rstrip())
-    write(f"{HOME}/.config/fastfetch/saltator-logo.txt", "\n".join(logo))
+    """~/.config/fastfetch/saltator.jsonc (the installer points config.jsonc at it)"""
     text = p.get("text", p["fg"])
     key = lambda k, t, **kw: {"type": t, "key": k, "keyColor": p["fg"], **kw}
     conf = {
         "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
+        # the OS's own logo, recolored two-tone: fastfetch logos use color slots $1..$9
         "logo": {
-            "type": "file",
-            "source": "~/.config/fastfetch/saltator-logo.txt",
-            "color": {"1": p["fg"], "2": p["bright"], "3": p["dim"]},
+            "type": "auto",
+            "color": {str(i): p["fg"] if i % 2 else p["bright"] for i in range(1, 10)},
             "padding": {"top": 1, "left": 2, "right": 4},
         },
         "display": {

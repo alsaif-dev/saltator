@@ -34,7 +34,7 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 - **Notifications**: popups, history, do not disturb. The shell is the notification server.
 - **Game mode** (`Super+Shift+G`): every key goes to the game except media keys.
 - **Login screen**: an SDDM theme that follows your wallpaper and colors.
-- **fastfetch**: a config in the shell's style (pixel bird, bar-like meters) that follows the colors too.
+- **fastfetch**: a config in the shell's style (your OS logo in two tones, bar-like meters) that follows the colors too.
   Your own `config.jsonc` is kept as `config.pre-saltator.jsonc` and comes back on uninstall.
 
 ![control panel](docs/panel.jpg)
