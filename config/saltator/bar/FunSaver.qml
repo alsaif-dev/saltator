@@ -9,7 +9,7 @@ Scope {
     required property var modelData
 
     LazyLoader {
-        active: Theme.saverOn && Theme.settings.fun_saver !== "off" && !!Theme.settings.fun_saver
+        active: Theme.saverOn && (!!Theme.saverOverride || (Theme.settings.fun_saver !== "off" && !!Theme.settings.fun_saver))
 
         PanelWindow {
             id: win
@@ -21,7 +21,7 @@ Scope {
             WlrLayershell.namespace: "saltator-saver"
             WlrLayershell.keyboardFocus: saver.modelData === Quickshell.screens[0] ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-            readonly property string kind: Theme.settings.fun_saver
+            readonly property string kind: Theme.saverOverride || Theme.settings.fun_saver
             property bool armed: false
             Timer { running: true; interval: 1500; onTriggered: win.armed = true }
             Timer { running: true; interval: 60000; onTriggered: Theme.achieve("saver") }

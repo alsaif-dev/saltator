@@ -1,8 +1,215 @@
-# saltator settings > Fun > upside down: `saltator flip` selects these screen effects for a while
-[effects.preset.saltator_flip]
-kind = "screen"
-shader = "effects/saltator-flip/flip.glsl"
+# saltator settings > Fun: screen effects. saltator_rNN = the screen turned NN*7.5 degrees, which
+# `saltator flip` / `saltator roll` step through (umbriel_time never restarts, so a shader can't animate
+# from the moment it is picked); the filters are for `saltator fx` and `saltator mirror`
 
-[effects.preset.saltator_unflip]
+[effects.preset.saltator_mirror]
 kind = "screen"
-shader = "effects/saltator-flip/unflip.glsl"
+shader = "effects/saltator-flip/mirror.glsl"
+
+[effects.preset.saltator_crt]
+kind = "screen"
+shader = "effects/saltator-flip/crt.glsl"
+
+[effects.preset.saltator_drunk]
+kind = "screen"
+shader = "effects/saltator-flip/drunk.glsl"
+
+[effects.preset.saltator_film]
+kind = "screen"
+shader = "effects/saltator-flip/film.glsl"
+
+[effects.preset.saltator_pixel]
+kind = "screen"
+shader = "effects/saltator-flip/pixel.glsl"
+
+[effects.preset.saltator_r00]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r00.glsl"
+
+[effects.preset.saltator_r01]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r01.glsl"
+
+[effects.preset.saltator_r02]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r02.glsl"
+
+[effects.preset.saltator_r03]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r03.glsl"
+
+[effects.preset.saltator_r04]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r04.glsl"
+
+[effects.preset.saltator_r05]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r05.glsl"
+
+[effects.preset.saltator_r06]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r06.glsl"
+
+[effects.preset.saltator_r07]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r07.glsl"
+
+[effects.preset.saltator_r08]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r08.glsl"
+
+[effects.preset.saltator_r09]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r09.glsl"
+
+[effects.preset.saltator_r10]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r10.glsl"
+
+[effects.preset.saltator_r11]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r11.glsl"
+
+[effects.preset.saltator_r12]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r12.glsl"
+
+[effects.preset.saltator_r13]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r13.glsl"
+
+[effects.preset.saltator_r14]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r14.glsl"
+
+[effects.preset.saltator_r15]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r15.glsl"
+
+[effects.preset.saltator_r16]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r16.glsl"
+
+[effects.preset.saltator_r17]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r17.glsl"
+
+[effects.preset.saltator_r18]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r18.glsl"
+
+[effects.preset.saltator_r19]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r19.glsl"
+
+[effects.preset.saltator_r20]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r20.glsl"
+
+[effects.preset.saltator_r21]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r21.glsl"
+
+[effects.preset.saltator_r22]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r22.glsl"
+
+[effects.preset.saltator_r23]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r23.glsl"
+
+[effects.preset.saltator_r24]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r24.glsl"
+
+[effects.preset.saltator_r25]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r25.glsl"
+
+[effects.preset.saltator_r26]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r26.glsl"
+
+[effects.preset.saltator_r27]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r27.glsl"
+
+[effects.preset.saltator_r28]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r28.glsl"
+
+[effects.preset.saltator_r29]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r29.glsl"
+
+[effects.preset.saltator_r30]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r30.glsl"
+
+[effects.preset.saltator_r31]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r31.glsl"
+
+[effects.preset.saltator_r32]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r32.glsl"
+
+[effects.preset.saltator_r33]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r33.glsl"
+
+[effects.preset.saltator_r34]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r34.glsl"
+
+[effects.preset.saltator_r35]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r35.glsl"
+
+[effects.preset.saltator_r36]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r36.glsl"
+
+[effects.preset.saltator_r37]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r37.glsl"
+
+[effects.preset.saltator_r38]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r38.glsl"
+
+[effects.preset.saltator_r39]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r39.glsl"
+
+[effects.preset.saltator_r40]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r40.glsl"
+
+[effects.preset.saltator_r41]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r41.glsl"
+
+[effects.preset.saltator_r42]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r42.glsl"
+
+[effects.preset.saltator_r43]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r43.glsl"
+
+[effects.preset.saltator_r44]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r44.glsl"
+
+[effects.preset.saltator_r45]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r45.glsl"
+
+[effects.preset.saltator_r46]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r46.glsl"
+
+[effects.preset.saltator_r47]
+kind = "screen"
+shader = "effects/saltator-flip/rot/r47.glsl"

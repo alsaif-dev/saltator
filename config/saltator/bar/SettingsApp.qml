@@ -764,9 +764,25 @@ FloatingWindow {
                     spacing: 4
 
                     GradText {
+                        id: settingsTitle
                         raw: "SETTINGS"
                         font.family: Theme.font; font.pixelSize: 13; font.bold: true; font.letterSpacing: 3
                         color: Theme.c.bright
+                        // like a phone's build number: tap it seven times
+                        property int taps: 0
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                settingsTitle.taps++;
+                                tapReset.restart();
+                                if (settingsTitle.taps === 7) {
+                                    Theme.unlockSecret();
+                                    Theme.achieve("developer");
+                                    Theme.settingsPage = "fun";
+                                }
+                            }
+                        }
+                        Timer { id: tapReset; interval: 2500; onTriggered: settingsTitle.taps = 0 }
                     }
                     GradText {
                         raw: "saltator · changes apply live"
@@ -1553,7 +1569,13 @@ FloatingWindow {
 
                         Item { width: 1; height: 8 }
                         Heading { raw: "ACHIEVEMENTS" }
-                        Hint { raw: Object.keys(Theme.ach.got).length + " / " + Theme.achievementList.length + " unlocked" }
+                        Hint { raw: Object.keys(Theme.ach.got).filter(k => !(Theme.achievementList.find(a => a.id === k) || {}).secret).length + " / " + Theme.achievementList.filter(a => !a.secret).length + " unlocked" }
+                        Hint {
+                            visible: !app.query && Object.keys(Theme.ach.got).some(k => (Theme.achievementList.find(a => a.id === k) || {}).secret)
+                            raw: Theme.achievementList.filter(a => a.secret && Theme.ach.got[a.id]).length + " / " + Theme.achievementList.filter(a => a.secret).length + " secret"
+                        }
+                        // five minutes on this page
+                        Timer { running: app.page === "fun" && !app.query; interval: 300000; onTriggered: Theme.achieve("stillhere") }
                         Flow {
                             visible: !app.query
                             width: parent.width
@@ -1563,6 +1585,7 @@ FloatingWindow {
                                 Rectangle {
                                     required property var modelData
                                     readonly property bool got: !!Theme.ach.got[modelData.id]
+                                    visible: !modelData.secret || got || Theme.settings.fun_secret === true
                                     width: (parent.width - 6) / 2
                                     height: 46
                                     color: got ? Theme.c.bg_alt : "transparent"
@@ -1582,7 +1605,7 @@ FloatingWindow {
                                         GradText {
                                             width: parent.width
                                             elide: Text.ElideRight
-                                            raw: modelData.desc
+                                            raw: modelData.secret && !parent.parent.got ? "secret" : modelData.desc
                                             font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
                                         }
                                     }
@@ -1599,6 +1622,23 @@ FloatingWindow {
                             title: "Party mode"; desc: "the whole palette spins round the color wheel"
                             tags: "party rainbow hue secret"
                             Toggle { key: "fun_party"; fallback: false }
+                        }
+                        SettingRow {
+                            visible: matched && Theme.settings.fun_secret === true
+                            title: "Screen filter"; desc: "over everything, apps too: an old CRT, sepia film, chunky pixels, or a little drunk. off in game mode"
+                            tags: "filter crt film pixel drunk retro secret shader"
+                            Choice { key: "fun_filter"; options: ["off", "crt", "film", "pixel", "drunk"]; labels: ["off", "crt", "film", "pixel", "drunk"] }
+                        }
+                        SettingRow {
+                            visible: matched && Theme.settings.fun_secret === true
+                            title: "Screen tricks"; desc: "one barrel roll, or 20 seconds of everything mirrored (the mouse stays the right way round)"
+                            tags: "barrel roll mirror spin secret"
+                            Block { text: "barrel roll"; onClicked: Theme.screenFx("roll") }
+                            Block { text: "mirror"; onClicked: { Quickshell.execDetached(["saltator", "mirror", "20"]); Theme.achieve("mirror"); } }
+                        }
+                        Hint {
+                            visible: !app.query && Theme.settings.fun_secret === true
+                            raw: "there's more. try typing things into the launcher: things you'd say to a computer, or to a bird."
                         }
                     }
 

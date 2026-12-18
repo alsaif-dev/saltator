@@ -66,6 +66,7 @@ Singleton {
         fun_flip: false,        // once a day every screen turns upside down (apps too) for half a minute
         fun_secret: false,      // konami code in the launcher unlocks the secret section
         fun_party: false,       // secret: the theme hue spins
+        fun_filter: "off",      // secret: off | crt | drunk | film | pixel, an Umbriel screen effect (`saltator fx`)
     })
     readonly property string barPos: ["top", "left", "right"].includes(settings.bar_position) ? settings.bar_position : "bottom"
     readonly property bool top: barPos === "top"
@@ -535,6 +536,35 @@ Singleton {
         return "#" + [c2.r, c2.g, c2.b].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
     }
 
+    // secret screen filter (fun_filter): an Umbriel screen effect on every output, off in game mode
+    // (a screen effect redraws every frame, which costs games their direct scanout)
+    property bool gameMode: false
+    readonly property string filterWanted: settings.fun_secret === true && !gameMode && ["crt", "drunk", "film", "pixel"].includes(settings.fun_filter) ? settings.fun_filter : "off"
+    property string filterApplied: ""
+    onFilterWantedChanged: filterApply.restart()
+    Timer {
+        id: filterApply
+        interval: 400
+        running: true
+        onTriggered: {
+            if (theme.filterWanted === theme.filterApplied || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) return;
+            // a fresh start with nothing to undo: leave the compositor alone
+            if (theme.filterApplied === "" && theme.filterWanted === "off") { theme.filterApplied = "off"; return; }
+            theme.filterApplied = theme.filterWanted;
+            Quickshell.execDetached(["saltator", "fx", theme.filterWanted]);
+            if (theme.filterWanted !== "off") theme.achieve(theme.filterWanted === "drunk" ? "drunk" : "filter");
+        }
+    }
+    // saltator roll / mirror (secret section, launcher words)
+    function screenFx(what) {
+        Quickshell.execDetached(["saltator", what]);
+        if (what === "mirror") achieve("mirror");
+        if (what === "roll") achieve("barrelroll");
+    }
+    // the launcher's matrix word plays the screensaver whatever it's set to
+    property string saverOverride: ""
+    function unlockSecret() { if (settings.fun_secret !== true) set("fun_secret", true); }
+
     // konami code (launcher): ↑↑↓↓←→←→BA unlocks the secret section on the Fun page
     property int konamiAt: 0
     function konamiKey(key) {
@@ -542,7 +572,7 @@ Singleton {
         konamiAt = key === seq[konamiAt] ? konamiAt + 1 : key === seq[0] ? 1 : 0;
         if (konamiAt < seq.length) return false;
         konamiAt = 0;
-        if (settings.fun_secret !== true) set("fun_secret", true);
+        unlockSecret();
         achieve("konami");
         return true;
     }
@@ -607,7 +637,21 @@ Singleton {
         { id: "midnight", name: "Witching hour", desc: "here when the clock struck midnight" },
         { id: "friday13", name: "Unlucky", desc: "at the computer on Friday the 13th" },
         { id: "birthday", name: "Happy birthday", desc: "here on December 18, saltator's birthday" },
-        { id: "all", name: "Completionist", desc: "every other achievement" },
+        { id: "all", name: "Completionist", desc: "every other achievement (secret ones don't count)" },
+        // secret: hidden on the Fun page until found
+        { id: "developer", secret: true, name: "You are now a developer", desc: "tapped SETTINGS seven times" },
+        { id: "barrelroll", secret: true, name: "Do a barrel roll", desc: "asked the launcher for a barrel roll" },
+        { id: "sandwich", secret: true, name: "Okay.", desc: "sudo make me a sandwich" },
+        { id: "nicetry", secret: true, name: "Nice try", desc: "tried rm -rf / in the launcher" },
+        { id: "answer", secret: true, name: "Don't panic", desc: "asked the launcher for the answer" },
+        { id: "hello", secret: true, name: "Hello, bird", desc: "said hi to the launcher" },
+        { id: "rabbit", secret: true, name: "Follow the white rabbit", desc: "typed matrix in the launcher" },
+        { id: "xyzzy", secret: true, name: "Nothing happens", desc: "typed a magic word from 1976" },
+        { id: "curious", secret: true, name: "Curious", desc: "searched the launcher for secrets" },
+        { id: "mirror", secret: true, name: "Through the looking glass", desc: "turned the screens into a mirror" },
+        { id: "filter", secret: true, name: "Retro", desc: "put a filter on the screens" },
+        { id: "drunk", secret: true, name: "One too many", desc: "made the screens drunk" },
+        { id: "stillhere", secret: true, name: "Still here?", desc: "had the achievements page open for 5 minutes" },
     ]
     property var ach: ({ got: {}, count: {} })
     FileView {
@@ -628,7 +672,7 @@ Singleton {
         if (!a) return;
         ach = { got: Object.assign({}, ach.got, { [id]: Date.now() }), count: ach.count };
         achFile.setText(JSON.stringify(ach, null, 1) + "\n");
-        if (id !== "all" && achievementList.every(x => x.id === "all" || ach.got[x.id])) Qt.callLater(() => achieve("all"));
+        if (id !== "all" && achievementList.every(x => x.id === "all" || x.secret || ach.got[x.id])) Qt.callLater(() => achieve("all"));
         Quickshell.execDetached(["notify-send", "-a", "saltator", "-i", "starred",
             tr("Achievement unlocked") + ": " + tr(a.name), tr(a.desc)]);
     }
@@ -682,7 +726,10 @@ Singleton {
         if (n >= 1000) achieve("launch1000");
     }
     onShotSerialChanged: { bump("shots", 1, 1, "shot"); if (count("shots") >= 50) achieve("shot50"); }
-    onSaverOnChanged: if (saverOn && settings.fun_saver && settings.fun_saver !== "off") collect("saver", settings.fun_saver, ["pipes", "stars", "matrix"], "savers")
+    onSaverOnChanged: {
+        if (!saverOn) saverOverride = "";
+        else if (settings.fun_saver && settings.fun_saver !== "off" && !saverOverride) collect("saver", settings.fun_saver, ["pipes", "stars", "matrix"], "savers");
+    }
     onPartyOnChanged: if (partyOn) achieve("party")
     onSeasonChanged: if (season === "newyear" && now.getMonth() === 0) achieve("newyear")
     Timer {

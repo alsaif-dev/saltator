@@ -54,7 +54,7 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
   too: `saltator flip`), an "Activate Linux" watermark, desktop snow, rain with puddles and lightning (or
   only when wttr.in says so), seasons (petals, fireflies, leaves, Halloween bats, New Year fireworks), a
   bouncing logo, a cursor trail, a guestbook card, screensavers (pipes, stars, matrix), fake kernel panic /
-  blue screen / endless update (`saltator panic`), achievements, and a konami-code secret.
+  blue screen / endless update (`saltator panic`), achievements, and secrets (screen filters, launcher magic words, hidden achievements) for whoever finds them.
 - **Login screen**: an SDDM theme that follows your wallpaper and colors.
 - **Cursor**: [Catppuccin](https://github.com/catppuccin/cursors)'s Frappé cursors; every theme change
   picks the one nearest your colors.

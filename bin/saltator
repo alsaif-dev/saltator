@@ -26,6 +26,7 @@
 #   saltator widgets                    toggle desktop widget edit mode (drag / resize / add cards)
 #   saltator panic                      fake kernel panic on every screen (settings > Fun), any key ends it
 #   saltator flip [seconds]             every screen upside down, apps too, for 30 s (Umbriel)
+#   saltator fx [crt|drunk|film|pixel|off]   screen filter (settings > Fun > secret); roll, mirror [s] too
 #   saltator rec [area|full]            start/stop screen recording with desktop audio (~/Videos/Recordings)
 #   saltator rec gif FILE               GIF of a recording, copied as a file
 #   saltator capture                    capture bar: screenshot / record, area or full screen
@@ -445,15 +446,45 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
     settings) quickshell ipc -p "$BARQML" call saltator settings ;;
     widgets) quickshell ipc -p "$BARQML" call saltator widgets ;;
     panic) quickshell ipc -p "$BARQML" call saltator panic ;;
-    flip)
-        # every screen upside down (apps too) for ${2:-30}s and back: Umbriel screen effects from saltator-fun.toml
-        command -v umbriel >/dev/null && [ -z "$HYPRLAND_INSTANCE_SIGNATURE" ] || exit 1
+    flip|roll)
+        # flip: every screen upside down (apps too) for ${2:-30}s and back; roll: one full turn.
+        # Umbriel screen effects from saltator-fun.toml, stepped frame by frame (saltator_r00..r47, 7.5° each)
+        command -v umbriel >/dev/null && [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || exit 1
         outs=$(umbriel outputs --json | jq -r '.[] | select(.enabled != false) | .name')
-        for o in $outs; do umbriel msg effect-screen-set saltator_flip --output "$o" >/dev/null; done
-        sleep "${2:-30}"
-        for o in $outs; do umbriel msg effect-screen-set saltator_unflip --output "$o" >/dev/null; done
-        sleep 2.6
-        for o in $outs; do umbriel msg effect-screen-reset "$o" >/dev/null; done ;;
+        # spin <from°> <to°> <seconds>: eased in and out, about 30 frames a second
+        spin() {
+            awk -v a="$1" -v b="$2" -v t="$3" 'BEGIN { n = int(t * 30); for (k = 0; k <= n; k++) {
+                x = k / n; e = x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ^ 3 / 2
+                d = a + (b - a) * e; f = int(d / 7.5 + 0.5) % 48; if (f != last) printf "%02d\n", f; last = f } }' |
+            while read -r f; do
+                for o in $outs; do umbriel msg effect-screen-set "saltator_r$f" --output "$o" >/dev/null; done
+                sleep 0.02
+            done
+        }
+        if [ "$1" = roll ]; then
+            spin 0 360 1.8
+        else
+            spin 0 180 2.2
+            sleep "${2:-30}"
+            spin 180 360 2.2
+        fi
+        for o in $outs; do umbriel msg effect-screen-reset "$o" >/dev/null; done
+        exec "$0" fx ;;
+    fx|mirror)
+        # secret screen effects (settings > Fun > secret): fx crt|drunk|film|pixel|off (no name: the saved one),
+        # mirror [seconds]; flip / roll / mirror put the saved filter back afterwards
+        command -v umbriel >/dev/null && [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || exit 1
+        outs=$(umbriel outputs --json | jq -r '.[] | select(.enabled != false) | .name')
+        set_all() { for o in $outs; do umbriel msg effect-screen-set "$1" --output "$o" >/dev/null; done; }
+        reset_all() { for o in $outs; do umbriel msg effect-screen-reset "$o" >/dev/null; done; }
+        case "$1" in
+            mirror) set_all saltator_mirror; sleep "${2:-30}"; reset_all; exec "$0" fx ;;
+        esac
+        f=${2:-$(jq -r '.fun_filter // "off"' "$SALTATOR/settings.json" 2>/dev/null)}
+        case "$f" in
+            crt|drunk|film|pixel) set_all "saltator_$f" ;;
+            *) reset_all ;;
+        esac ;;
     notifs) quickshell ipc -p "$BARQML" call saltator notifs ;;
     timer) quickshell ipc -p "$BARQML" call saltator timer ;;
     batteries) quickshell ipc -p "$BARQML" call saltator batteries ;;

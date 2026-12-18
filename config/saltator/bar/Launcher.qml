@@ -112,9 +112,34 @@ PanelWindow {
         else Quickshell.execDetached({ command: clean(entry.command), workingDirectory: entry.workingDirectory });
     }
 
+    // magic words: typed exactly, they come before everything else (and stop "rm -rf /" from ever running)
+    function egg(q) {
+        const t = q.trim().replace(/\s+/g, " ");
+        const done = (id, f) => () => { Theme.achieve(id); if (f) f(); };
+        if (/^(sudo )?rm -rf (\/|\/\*|~|--no-preserve-root \/)$/.test(t))
+            return { title: "rm -rf /", sub: "Enter: delete everything. what could go wrong", run: done("nicetry", () => Theme.startPrank(Math.random() < 0.5 ? "panic" : "bsod")) };
+        if (t === "sudo make me a sandwich") return { title: "okay.", sub: "[=====]  one sandwich, coming up", run: done("sandwich") };
+        if (t === "make me a sandwich") return { title: "what? make it yourself.", sub: "(maybe ask nicer)", run: null };
+        if (t === "do a barrel roll" || t === "barrel roll") return { title: "do a barrel roll", sub: "Enter, and hold on", run: done("barrelroll", () => Theme.screenFx("roll")) };
+        if (t === "42" || t === "the answer" || t === "answer to life the universe and everything")
+            return { title: "42", sub: "the answer to life, the universe and everything", run: done("answer") };
+        if (["hello", "hi", "hey", "привет", "hello bird"].includes(t)) return { title: "hi! ( ^v^)", sub: "the bird says hello back", run: done("hello") };
+        if (t === "matrix" || t === "the matrix" || t === "follow the white rabbit")
+            return { title: "follow the white rabbit", sub: "Enter: wake up, " + (Quickshell.env("USER") || "neo"), run: done("rabbit", () => { Theme.saverOverride = "matrix"; Theme.saverOn = true; }) };
+        if (t === "xyzzy" || t === "plugh") return { title: "Nothing happens.", sub: "", run: done("xyzzy") };
+        if (t === "secret" || t === "secrets" || t === "easter egg")
+            return { title: "there are no secrets here", sub: Theme.settings.fun_secret === true ? "...you already know that isn't true" : "...or are there? ↑↑↓↓", run: done("curious") };
+        if (t === "mirror" || t === "mirror mirror") return { title: "mirror, mirror", sub: "Enter: 20 seconds through the looking glass", run: done("mirror", () => Quickshell.execDetached(["saltator", "mirror", "20"])) };
+        if (t === "flip" || t === "australia") return { title: "g'day", sub: "Enter: upside down for 30 seconds", run: () => Theme.flip() };
+        if (t === "party" && Theme.settings.fun_secret === true) return { title: Theme.partyOn ? "party's over" : "party time", sub: "", run: () => Theme.set("fun_party", !Theme.partyOn) };
+        return null;
+    }
+
     readonly property var rows: {
         const q = term.toLowerCase();
         const out = [];
+        const magic = mode === "apps" || mode === "cmd" ? egg(q) : null;
+        if (magic) return [Object.assign({ kind: "cmd", icon: "" }, magic)];
         if (mode === "calc" || (mode === "apps" && /[\d)]\s*[-+*/^%]\s*[\d(.]/.test(q))) {
             const v = calc(term);
             if (v !== null) out.push({ kind: "calc", title: "= " + v, sub: term + "  ·  Enter copies", icon: "", run: () => { Theme.achieve("calc"); Quickshell.execDetached(["wl-copy", v]); } });

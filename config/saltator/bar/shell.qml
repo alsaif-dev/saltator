@@ -17,7 +17,7 @@ ShellRoot {
     readonly property bool hypr: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") !== null && Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") !== ""
     property string net: ""
     property bool gameMode: false
-    onGameModeChanged: if (gameMode) Theme.achieve("game")
+    onGameModeChanged: { Theme.gameMode = gameMode; if (gameMode) Theme.achieve("game"); }
     readonly property string focusedOutput: (workspaces.find(w => w.focused) || {}).output || ""
 
     readonly property var sink: Pipewire.defaultAudioSink
