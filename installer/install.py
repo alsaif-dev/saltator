@@ -163,6 +163,69 @@ def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
+# ---------------------------------------------------------------- distros
+def detect_distro():
+    try:
+        osr = dict(l.split("=", 1) for l in open("/etc/os-release").read().splitlines() if "=" in l)
+    except OSError:
+        osr = {}
+    ids = (osr.get("ID", "") + " " + osr.get("ID_LIKE", "")).replace('"', "").split()
+    if "void" in ids or shutil.which("xbps-install"):
+        return "void"
+    if "arch" in ids or shutil.which("pacman"):
+        return "arch"
+    return ""
+
+
+DISTRO = detect_distro()
+
+# Void names for PACKAGES (Arch names). None = not in Void's repos: built or downloaded by the installer
+# (umbriel-git, sptlrx-bin) or not offered there (hyprland).
+VOID_NAMES = {
+    "python-pillow": "python3-Pillow", "imagemagick": "ImageMagick", "networkmanager": "NetworkManager",
+    "libpulse": "pulseaudio-utils", "glib2": "glib", "gtk3": "gtk+3", "noto-fonts": "noto-fonts-ttf",
+    "tesseract": "tesseract-ocr", "tesseract-data-eng": "tesseract-ocr-eng",
+    "umbriel-git": None, "hyprland": None, "sptlrx-bin": None,
+}
+# what systemd + Arch's dependencies brought along: session plumbing, and headers to build Umbriel
+VOID_SESSION = ["dbus", "elogind", "polkit", "polkit-gnome", "pipewire", "alsa-pipewire", "mesa-dri", "xorg-server-xwayland",
+                "xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-user-dirs", "fontconfig"]
+VOID_BUILD = ["base-devel", "git", "meson", "ninja", "pkg-config", "wlroots0.20-devel", "wayland-devel",
+              "wayland-protocols", "libxkbcommon-devel", "libinput-devel", "libei-devel", "pixman-devel",
+              "tomlplusplus-devel", "json-c++", "cairo-devel", "pango-devel", "libdrm-devel", "libdisplay-info-devel",
+              "lcms2-devel", "libxcb-devel", "xcb-util-wm-devel", "jemalloc-devel", "hwids"]
+# commands that stand for a package the installer builds or downloads
+PROVIDES_CMD = {"umbriel-git": "umbriel", "sptlrx-bin": "sptlrx"}
+
+
+def pkg_name(p):
+    """the distro's name for an Arch-named package ("" = none there)"""
+    if DISTRO == "void":
+        v = VOID_NAMES.get(p, p)
+        return v or ""
+    return p
+
+
+def xbps_sets():
+    def names(text, col):
+        out = set()
+        for line in text.splitlines():
+            parts = line.split()
+            if len(parts) > col:
+                out.add(parts[col].rsplit("-", 1)[0])
+        return out
+    try:
+        installed = names(run(["xbps-query", "-l"]).stdout, 1)
+        repo = names(run(["xbps-query", "-Rs", ""]).stdout, 1)
+    except FileNotFoundError:
+        installed, repo = set(), set()
+    return installed, repo
+
+
+def pkg_sets():
+    return xbps_sets() if DISTRO == "void" else pacman_sets()
+
+
 def pacman_sets():
     try:
         installed = set(run(["pacman", "-Qq"]).stdout.split())
@@ -246,14 +309,21 @@ class App:
         has_umb = shutil.which("umbriel") is not None
         has_hypr = shutil.which("Hyprland") is not None
         comp = 2 if has_umb and has_hypr else 1 if has_hypr else 0
+        if DISTRO == "void":
+            comp = 0
         sddm_on = os.path.exists("/usr/lib/systemd/system/sddm.service") or shutil.which("sddm") is not None
         self.opts = [
             Opt("packages", "packages", [], desc=(
                 "Everything saltator runs on, for the choices on the left.",
-                "Missing ones are installed with pacman; AUR ones with yay or paru.")),
-            Opt("compositor", "compositor", ["umbriel", "hyprland", "both"], comp, desc=(
-                "The window manager saltator sits on.",
-                "Umbriel is the main target; Hyprland (0.57+, Lua config) works too.")),
+                "Missing ones are installed with pacman; AUR ones with yay or paru.") if DISTRO != "void" else (
+                "Everything saltator runs on, for the choices on the left.",
+                "Missing ones are installed with xbps; Umbriel is built from source",
+                "(~5 min) into /usr/local, sptlrx comes from its GitHub release.")),
+            Opt("compositor", "compositor", ["umbriel", "hyprland", "both"] if DISTRO != "void" else ["umbriel"], comp,
+                desc=("The window manager saltator sits on.",
+                      "Umbriel is the main target; Hyprland (0.57+, Lua config) works too.") if DISTRO != "void" else (
+                      "The window manager saltator sits on.",
+                      "On Void only Umbriel: Hyprland isn't in Void's repos.")),
             Opt("config", "config", ["saltator's", "keep mine"], 0, desc=(
                 "Use saltator's compositor config, or leave yours alone.",
                 "Yours is saved first and comes back on uninstall.")),
@@ -277,7 +347,7 @@ class App:
         self.message = ""
 
     def refresh(self):
-        self.installed, self.repo = pacman_sets()
+        self.installed, self.repo = pkg_sets()
         self.inst_ver = installed_version()
 
     def opt(self, key):
@@ -297,10 +367,19 @@ class App:
             groups.add("extras")
         if self.on("sddm"):
             groups.add("sddm")
-        return [p for p in PACKAGES if p[1] in groups]
+        pk = [p for p in PACKAGES if p[1] in groups]
+        if DISTRO == "void":
+            pk = [p for p in pk if pkg_name(p[0]) or p[0] in PROVIDES_CMD]
+            pk += [(n, "void", "session") for n in VOID_SESSION]
+            if "umbriel" in groups:
+                pk += [(n, "void", "to build Umbriel") for n in VOID_BUILD]
+        return pk
 
     def have(self, name):
-        return name in self.installed or (name.endswith("-git") and name[:-4] in self.installed)
+        if name in PROVIDES_CMD and shutil.which(PROVIDES_CMD[name]):
+            return True
+        n = pkg_name(name) or name
+        return n in self.installed or (n.endswith("-git") and n[:-4] in self.installed)
 
     def missing(self):
         return [p[0] for p in self.wanted() if not self.have(p[0])]
@@ -394,10 +473,10 @@ class App:
                 if i < len(pk):
                     name = pk[i][0]
                     ok = self.have(name)
-                    tag = "" if name in self.repo else "*"
+                    tag = "" if (pkg_name(name) or name) in self.repo else "*"
                     line += (fg(DIM) + "· " if ok else fg(BRIGHT) + BOLD + "+ ") + clip(name + tag, colw - 3).ljust(colw - 2) + R
             out.append(line)
-        out += ["", fg(FAINT) + "+ to install   * from the AUR" + R]
+        out += ["", fg(FAINT) + "+ to install   * " + ("built / downloaded" if DISTRO == "void" else "from the AUR") + R]
         return out
 
     def render(self):
@@ -519,6 +598,8 @@ def aur_helper():
 
 
 def install_packages(app):
+    if DISTRO == "void":
+        return install_packages_void(app)
     say("Packages")
     miss = app.missing()
     if not miss:
@@ -535,6 +616,136 @@ def install_packages(app):
         else:
             note("no AUR helper (yay / paru) found; install these yourself: " + " ".join(aur), B)
     app.refresh()
+
+
+BUILD = f"{HOME}/.cache/saltator-build"
+
+
+def install_packages_void(app):
+    say("Packages (xbps)")
+    sh(["sudo", "xbps-install", "-Sy"])
+    app.refresh()
+    miss = app.missing()
+    names = sorted({pkg_name(p) for p in miss if pkg_name(p)})
+    repo = [n for n in names if n in app.repo]
+    gone = [n for n in names if n not in app.repo]
+    if repo and not sh(["sudo", "xbps-install", "-y", *repo]):
+        # one broken package shouldn't stop the rest
+        for n in repo:
+            sh(["sudo", "xbps-install", "-y", n], stdout=subprocess.DEVNULL)
+    if gone:
+        note("not in your xbps repos (skipped): " + " ".join(gone), B)
+    app.refresh()
+    if "umbriel-git" in miss:
+        build_umbriel()
+    if "sptlrx-bin" in miss:
+        get_sptlrx()
+    app.refresh()
+
+
+def build_umbriel():
+    say("Umbriel (from source)")
+    src = f"{BUILD}/umbriel"
+    os.makedirs(BUILD, exist_ok=True)
+    if os.path.isdir(f"{src}/.git"):
+        sh(["git", "-C", src, "pull", "--ff-only"])
+    elif not sh(["git", "clone", "--depth", "1", "https://github.com/noctalia-dev/umbriel.git", src]):
+        note("couldn't clone Umbriel", RED)
+        return
+    # -Dinit=none: no systemd / dinit user units, start-umbriel runs it directly. werror off: newer
+    # libinput / compilers than upstream tests with shouldn't stop the build
+    opts = ["--prefix=/usr/local", "--buildtype=release", "-Db_ndebug=true", "-Dwerror=false",
+            "-Dinit=none", "-Dtests=disabled", "-Dharness=disabled"]
+    bdir = f"{src}/build"
+    ok = sh(["meson", "setup", *(["--reconfigure"] if os.path.isdir(bdir) else []), bdir, src, *opts])
+    if not (ok and sh(["meson", "compile", "-C", bdir]) and sh(["sudo", "meson", "install", "-C", bdir, "--no-rebuild"])):
+        note(f"Umbriel didn't build; output above, sources in {BUILD.replace(HOME, '~')}/umbriel", RED)
+        return
+    sh(["sudo", "ldconfig"])
+    # login managers only look in /usr/share
+    sess = "/usr/local/share/wayland-sessions/umbriel.desktop"
+    if os.path.exists(sess):
+        sh(["sudo", "mkdir", "-p", "/usr/share/wayland-sessions"])
+        sh(["sudo", "ln", "-sf", sess, "/usr/share/wayland-sessions/umbriel.desktop"])
+    note("Umbriel installed to /usr/local")
+
+
+def get_sptlrx():
+    try:
+        rel = json.load(urllib.request.urlopen(
+            urllib.request.Request("https://api.github.com/repos/raitonoberu/sptlrx/releases/latest", headers=UA), timeout=20))
+        url = next(a["browser_download_url"] for a in rel["assets"] if a["name"].endswith("linux_amd64.tar.gz"))
+        os.makedirs(BUILD, exist_ok=True)
+        tgz = f"{BUILD}/sptlrx.tar.gz"
+        urllib.request.urlretrieve(url, tgz)
+        with tarfile.open(tgz) as t:
+            m = t.getmember("sptlrx")
+            os.makedirs(BIN, exist_ok=True)
+            with t.extractfile(m) as f, open(f"{BIN}/sptlrx", "wb") as out:
+                shutil.copyfileobj(f, out)
+        os.chmod(f"{BIN}/sptlrx", 0o755)
+        note(f"sptlrx {rel.get('tag_name', '')} -> ~/.local/bin")
+    except Exception as e:
+        note(f"couldn't get sptlrx ({e}); synced lyrics in the terminal won't work", B)
+
+
+# ---- runit services, pipewire, groups: what systemd did on Arch
+NET_SERVICES = ("dhcpcd", "wpa_supplicant", "iwd", "connmand", "NetworkManager")
+DM_SERVICES = ("sddm", "lightdm", "gdm", "lxdm", "emptty", "greetd", "ly", "slim")
+
+
+def sv_enabled(name):
+    return os.path.exists(f"/var/service/{name}")
+
+
+def sv_enable(name):
+    if sv_enabled(name):
+        return True
+    if not os.path.isdir(f"/etc/sv/{name}"):
+        note(f"no runit service {name}", B)
+        return False
+    ok = sh(["sudo", "ln", "-s", f"/etc/sv/{name}", "/var/service/"])
+    if ok:
+        note(f"service {name} enabled")
+    return ok
+
+
+def void_setup(app):
+    say("Void: services, sound, groups")
+    for s in ("dbus", "elogind", "polkitd"):
+        sv_enable(s)
+    if not sv_enabled("NetworkManager"):
+        other = [s for s in NET_SERVICES if sv_enabled(s)]
+        if other:
+            # switching mid-install would drop the connection the installer may still need
+            note("the bar's wifi panel needs NetworkManager; you use " + ", ".join(other) + ". To switch:", B)
+            note("  sudo rm " + " ".join(f"/var/service/{s}" for s in other) + " && sudo ln -s /etc/sv/NetworkManager /var/service/", B)
+        else:
+            sv_enable("NetworkManager")
+    # pipewire the Void way: pipewire starts wireplumber + pipewire-pulse itself, saltator starts pipewire
+    sh(["sudo", "mkdir", "-p", "/etc/pipewire/pipewire.conf.d", "/etc/alsa/conf.d"])
+    for f in ("/usr/share/examples/wireplumber/10-wireplumber.conf", "/usr/share/examples/pipewire/20-pipewire-pulse.conf"):
+        if os.path.exists(f):
+            sh(["sudo", "ln", "-sf", f, "/etc/pipewire/pipewire.conf.d/"])
+    for f in ("50-pipewire.conf", "99-pipewire-default.conf"):
+        if os.path.exists(f"/usr/share/alsa/alsa.conf.d/{f}"):
+            sh(["sudo", "ln", "-sf", f"/usr/share/alsa/alsa.conf.d/{f}", "/etc/alsa/conf.d/"])
+    note("pipewire: wireplumber + pulse config linked")
+    groups = ["video", "input", "audio"]
+    if app.on("extras"):
+        # ddcutil (monitor brightness) talks to /dev/i2c-*
+        if run(["getent", "group", "i2c"]).returncode:
+            sh(["sudo", "groupadd", "-r", "i2c"])
+        sh(["sh", "-c", "echo i2c-dev | sudo tee /etc/modules-load.d/i2c-dev.conf >/dev/null"])
+        groups.append("i2c")
+    have = [g for g in groups if not run(["getent", "group", g]).returncode]
+    if have:
+        sh(["sudo", "usermod", "-aG", ",".join(have), os.environ.get("USER", "")])
+        note("groups: " + " ".join(have) + " (log out and in)")
+
+
+PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"  # saltator'
+FISH_PATH = f"{CONF}/fish/conf.d/saltator-path.fish"
 
 
 def copy_tree(src, dst):
@@ -591,6 +802,15 @@ def install_files(app, clean):
     os.makedirs(os.path.dirname(envd), exist_ok=True)
     with open(envd, "w") as f:
         f.write("# saltator: ~/.local/bin on PATH for the compositor and everything it starts\nPATH=$HOME/.local/bin:$PATH\n")
+    if DISTRO == "void":
+        # no systemd to read environment.d: start-umbriel goes through your login shell's profile instead
+        for rc in (f"{HOME}/.profile", f"{HOME}/.bash_profile"):
+            if rc.endswith(".profile") or os.path.exists(rc):
+                add_line_once(rc, PROFILE_LINE)
+        if shutil.which("fish"):
+            os.makedirs(os.path.dirname(FISH_PATH), exist_ok=True)
+            open(FISH_PATH, "w").write("fish_add_path -g ~/.local/bin  # saltator\n")
+        note("~/.local/bin on PATH in ~/.profile" + (" and fish" if shutil.which("fish") else ""))
     # app configs the theme writes into
     os.makedirs(f"{CONF}/foot", exist_ok=True)
     add_line_once(f"{CONF}/foot/foot.ini", FOOT_INC, top=True)
@@ -738,13 +958,21 @@ def install_sddm():
         note("sddm isn't installed, skipped", B)
         return
     sh([f"{CONF}/saltator/sddm/sync", "install"])
-    if run(["systemctl", "is-enabled", "sddm"]).stdout.strip() != "enabled":
+    if DISTRO == "void":
+        if not sv_enabled("sddm"):
+            other = [s for s in DM_SERVICES if sv_enabled(s)]
+            # enabling it starts it at once and takes over the screen: leave that to you
+            note("sddm isn't your login screen yet: " + (f"sudo rm /var/service/{other[0]} && " if other else "")
+                 + "sudo ln -s /etc/sv/sddm /var/service/  (starts it right away)", B)
+    elif run(["systemctl", "is-enabled", "sddm"]).stdout.strip() != "enabled":
         note("sddm isn't your display manager yet: sudo systemctl enable sddm (after disabling the current one)", B)
 
 
 def do_install(app, clean=False):
     t0 = time.time()
     install_packages(app)
+    if DISTRO == "void":
+        void_setup(app)
     install_files(app, clean)
     install_compositors(app)
     if app.on("font"):
@@ -758,7 +986,9 @@ def do_install(app, clean=False):
     print()
     say(f"Done in {time.time() - t0:.0f}s", GREEN)
     comp = ["Umbriel", "Hyprland", "Umbriel or Hyprland"][app.opt("compositor").value]
-    if os.environ.get("WAYLAND_DISPLAY"):
+    if DISTRO == "void":
+        note("reboot once (services, groups), then pick Umbriel in your login screen or run start-umbriel on a tty")
+    elif os.environ.get("WAYLAND_DISPLAY"):
         note("in a running session: `saltator on` switches to it now (or log out and back in)")
     note(f"log in to {comp}: saltator starts with it.  Keys: Super+R launcher, Super+S panel, Super+, settings")
 
@@ -801,6 +1031,10 @@ def do_uninstall(app, keep_settings=True):
         if os.path.exists(p):
             os.remove(p)
     remove_line(f"{CONF}/foot/foot.ini", FOOT_INC)
+    for rc in (f"{HOME}/.profile", f"{HOME}/.bash_profile"):
+        remove_line(rc, PROFILE_LINE)
+    if os.path.exists(FISH_PATH):
+        os.remove(FISH_PATH)
     remove_line(f"{CONF}/kitty/kitty.conf", KITTY_INC)
     if keep_settings and os.path.exists(f"{CONF}/saltator/settings.json"):
         os.makedirs(DATA, exist_ok=True)
@@ -877,6 +1111,10 @@ def tui():
 
 
 def main():
+    if not DISTRO and not ({"--help", "-h", "--uninstall"} & set(sys.argv)):
+        sys.exit("saltator installer: Arch (pacman) and Void (xbps) only for now")
+    if os.geteuid() == 0:
+        sys.exit("saltator installer: run it as your user, it asks for sudo when it needs it")
     if "--install" in sys.argv:
         do_install(App())
     elif "--uninstall" in sys.argv:

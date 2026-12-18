@@ -177,8 +177,8 @@ PanelWindow {
                         spacing: 4
                         Block { text: panel.confirm === "lock" ? "sure?" : "LOCK"; on: panel.confirm === "lock"; onClicked: panel.power("lock", ["saltator", "lock"]) }
                         Block { text: panel.confirm === "out" ? "sure?" : "LOGOUT"; on: panel.confirm === "out"; onClicked: panel.power("out", ["saltator", "quit"]) }
-                        Block { text: panel.confirm === "reboot" ? "sure?" : "REBOOT"; on: panel.confirm === "reboot"; onClicked: panel.power("reboot", ["systemctl", "reboot"]) }
-                        Block { text: panel.confirm === "off" ? "sure?" : "OFF"; on: panel.confirm === "off"; onClicked: panel.power("off", ["systemctl", "poweroff"]) }
+                        Block { text: panel.confirm === "reboot" ? "sure?" : "REBOOT"; on: panel.confirm === "reboot"; onClicked: panel.power("reboot", ["loginctl", "reboot"]) }
+                        Block { text: panel.confirm === "off" ? "sure?" : "OFF"; on: panel.confirm === "off"; onClicked: panel.power("off", ["loginctl", "poweroff"]) }
                     }
                     Row {
                         anchors.right: parent.right

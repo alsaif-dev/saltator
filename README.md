@@ -47,16 +47,23 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 | **CachyOS** | supported, what saltator is made on |
 | **EndeavourOS, Garuda, ArcoLinux** | should work: same packages as Arch (untested) |
 | **Manjaro** | maybe: its repos lag behind Arch, so Hyprland may be older than 0.57 or Quickshell too old |
-| **Debian, Ubuntu, Mint, Fedora, openSUSE** | not yet: the installer needs `pacman` |
+| **Void Linux** (glibc) | new, being tested. Umbriel only: packages from xbps, Umbriel built from source (Hyprland isn't in Void's repos) |
+| **Debian, Ubuntu, Mint, Fedora, openSUSE** | not yet: the installer needs `pacman` or `xbps` |
 | **NixOS** | no |
 
 You also need:
 
 - **Wayland** with [Umbriel](https://github.com/noctalia-dev/umbriel) or **Hyprland 0.57+** (the Lua config)
-- **systemd**: PATH setup for the session, lock on suspend (logind)
-- **an AUR helper** (`yay` or `paru`) for Umbriel, which isn't in the official repos
+- **logind**: lock on suspend, reboot / power off. systemd on Arch, elogind on Void (the installer enables it)
+- on Arch, **an AUR helper** (`yay` or `paru`) for Umbriel, which isn't in the official repos
 
-The shell itself (QML and scripts) isn't tied to Arch. Only the installer's package step is.
+On Void the installer also does what systemd does on Arch: enables the dbus, elogind, polkit and
+NetworkManager runit services (not NetworkManager if another network service runs: it tells you how
+to switch), links pipewire's wireplumber + pulse config, adds you to the video / input / audio groups
+and puts `~/.local/bin` on PATH in `~/.profile`. It doesn't enable SDDM by itself (that starts it at
+once); it prints the command. Reboot once afterwards.
+
+The shell itself (QML and scripts) isn't tied to a distro. Only the installer's package step is.
 
 ### Get it
 

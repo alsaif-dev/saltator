@@ -4,15 +4,27 @@
 #   from the web:  curl -fsSL https://raw.githubusercontent.com/ignatiliya1/saltator/main/install.sh | bash
 set -euo pipefail
 
+# git + python3 first (a fresh Void has neither)
+need() {
+    local miss=() c
+    for c in "$@"; do command -v "$c" >/dev/null || miss+=("$c"); done
+    ((${#miss[@]})) || return 0
+    if command -v pacman >/dev/null; then
+        sudo pacman -S --needed --noconfirm "${miss[@]/python3/python}"
+    elif command -v xbps-install >/dev/null; then
+        sudo xbps-install -Sy "${miss[@]}"
+    else
+        echo "saltator: needs Arch (pacman) or Void (xbps)" >&2; exit 1
+    fi
+}
+
 here=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)
 if [[ -n $here && -f $here/installer/install.py ]]; then
+    need python3
     exec python3 "$here/installer/install.py" "$@"
 fi
 
-command -v pacman >/dev/null || { echo "saltator: needs an Arch-based distro (pacman)" >&2; exit 1; }
-for p in git python; do
-    command -v "$p" >/dev/null || sudo pacman -S --needed --noconfirm "$p"
-done
+need git python3
 src=${XDG_DATA_HOME:-$HOME/.local/share}/saltator/src
 if [[ -d $src/.git ]]; then
     git -C "$src" pull --ff-only

@@ -405,6 +405,15 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
         bar_start
         ;;
     session)
+        # no systemd user manager (Void, runit...): start what it would have started
+        if [[ ! -d /run/systemd/system ]]; then
+            pgrep -x pipewire >/dev/null || { command -v pipewire >/dev/null && detach pipewire; }
+            if ! pgrep -f polkit-gnome-authentication-agent >/dev/null; then
+                for a in /usr/libexec/polkit-gnome-authentication-agent-1 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1; do
+                    [[ -x $a ]] && { detach "$a"; break; }
+                done
+            fi
+        fi
         wall_apply; bar_start; detach "$0" thumbs
         idle_start
         [[ -f $STATE/night ]] && detach "$0" night on
