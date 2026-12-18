@@ -76,6 +76,7 @@ preserve_split = false
 "Mod+V" = { action = "spawn saltator clip", repeat = false }
 "Mod+N" = { action = "spawn saltator notifs", repeat = false }
 "Mod+B" = { action = "spawn xdg-open https://", repeat = false }
+"Mod+E" = { action = "spawn saltator files", repeat = false }
 "Mod+Backspace" = { action = "overview-toggle", repeat = false }
 "Mod+C" = { action = "window-close", repeat = false }
 "Mod+Alt+F" = { action = "window-toggle-maximize-to-edges", repeat = false }

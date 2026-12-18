@@ -26,7 +26,8 @@ CONF = f"{HOME}/.config"
 BIN = f"{HOME}/.local/bin"
 DATA = f"{HOME}/.local/share/saltator"
 STATE = f"{HOME}/.local/state/saltator"
-WALLS = f"{HOME}/Pictures/Wallpapers/saltator"
+WALLS = f"{HOME}/Pictures/Wallpapers"   # the picker only lists this folder, not subfolders
+OLD_WALLS = f"{HOME}/Pictures/Wallpapers/saltator"   # before 0.1.1
 FONTS = f"{HOME}/.local/share/fonts/cozette"
 
 # ---------------------------------------------------------------- look
@@ -832,6 +833,7 @@ def install_compositors(app):
         u = f"{CONF}/umbriel"
         os.makedirs(u, exist_ok=True)
         shutil.copy2(f"{REPO}/config/umbriel/config.saltator.toml", f"{u}/config.saltator.toml")
+        umbriel_workspace_syntax(f"{u}/config.saltator.toml")
         if replace:
             cur = f"{u}/config.toml"
             if os.path.exists(cur) and not os.path.exists(f"{u}/config.pre-saltator.toml") \
@@ -856,6 +858,26 @@ def install_compositors(app):
         else:
             copy_tree(f"{REPO}/config/hypr", f"{CONF}/saltator/hypr-example")
             note("Hyprland: kept your config; saltator's is in ~/.config/saltator/hypr-example", B)
+
+
+def umbriel_workspace_syntax(path):
+    """newer Umbriel reads `workspace-switch 1` as a workspace NAMED "1" (so the keys do nothing):
+    numbers need --index there. Older builds don't know --index. Match the installed one."""
+    exe = shutil.which("umbriel")
+    if not exe:
+        return
+    try:
+        with open(exe, "rb") as f:
+            new = b"--index <1-64>" in f.read()
+    except OSError:
+        return
+    if not new:
+        return
+    s = open(path).read()
+    s2 = re.sub(r'"(workspace-switch|window-move-to-workspace) (\d+)"', r'"\1 --index \2"', s)
+    if s2 != s:
+        open(path, "w").write(s2)
+        note("Umbriel: workspace keys use --index (newer Umbriel)")
 
 
 def install_font():
@@ -888,16 +910,41 @@ def screen_size():
     return 2560, 1440
 
 
+def ours(name):
+    return name.startswith(("saltator-", "classic-"))
+
+
+def move_old_walls():
+    """0.1.0 put the packs in Wallpapers/saltator(/classics), where the picker never looked"""
+    if not os.path.isdir(OLD_WALLS):
+        return
+    moved = 0
+    for root, _, files in os.walk(OLD_WALLS):
+        for f in files:
+            src = os.path.join(root, f)
+            name = f if root == OLD_WALLS else ("classic-" + f if f.endswith(".jpg") else "saltator-classics-" + f)
+            if f == "CREDITS.md":
+                name = "saltator-classics-CREDITS.md"
+            if not os.path.exists(f"{WALLS}/{name}"):
+                shutil.move(src, f"{WALLS}/{name}")
+                moved += 1
+    shutil.rmtree(OLD_WALLS, ignore_errors=True)
+    if moved:
+        note(f"moved {moved} files from ~/Pictures/Wallpapers/saltator up to ~/Pictures/Wallpapers")
+
+
 def install_walls(app):
     say("Wallpapers")
+    os.makedirs(WALLS, exist_ok=True)
+    move_old_walls()
     w, h = screen_size()
     which = app.opt("walls").value          # 0 both, 1 generated, 2 classics
     if which in (0, 1):
         sh([sys.executable, "-I", f"{REPO}/installer/walls.py", WALLS, str(w), str(h)], stdout=subprocess.DEVNULL)
     if which in (0, 2):
         install_classics(w)
-    n = sum(len(f) for _, _, f in os.walk(WALLS))
-    note(f"{n} files in ~/Pictures/Wallpapers/saltator")
+    n = sum(1 for f in os.listdir(WALLS) if ours(f) and not f.endswith(".md"))
+    note(f"{n} saltator wallpapers in ~/Pictures/Wallpapers")
 
 
 UA = {"User-Agent": "saltator-installer (https://github.com/ignatiliya1/saltator)"}
@@ -906,12 +953,12 @@ UA = {"User-Agent": "saltator-installer (https://github.com/ignatiliya1/saltator
 def install_classics(width):
     """public-domain paintings + NASA photos, fetched from Wikimedia Commons at screen width.
     The license is checked again at download time: anything not public domain / CC0 is skipped."""
-    out = f"{WALLS}/classics"
+    out = WALLS
     os.makedirs(out, exist_ok=True)
     items = json.load(open(f"{REPO}/installer/classics.json"))
     credits = ["# saltator classics", "", "Public-domain pictures from Wikimedia Commons.", ""]
     for i, it in enumerate(items, 1):
-        dst = f"{out}/{i:02d}-{it['name']}.jpg"
+        dst = f"{out}/classic-{i:02d}-{it['name']}.jpg"
         page = "https://commons.wikimedia.org/wiki/" + urllib.parse.quote(it["file"].replace(" ", "_"))
         if not os.path.exists(dst):
             try:
@@ -934,7 +981,7 @@ def install_classics(width):
                 note(f"couldn't get {it['title']}: {e}", B)
                 continue
         credits.append(f"- **{it['title']}** ({it['year']}), {it['artist']}. Public domain. {page}")
-    with open(f"{out}/CREDITS.md", "w") as f:
+    with open(f"{out}/saltator-classics-CREDITS.md", "w") as f:
         f.write("\n".join(credits) + "\n")
 
 
@@ -942,7 +989,8 @@ def first_theme():
     say("Colors")
     src = open(f"{STATE}/source").read().strip() if os.path.exists(f"{STATE}/source") else ""
     if not src or not os.path.exists(src):
-        cands = sorted(f"{r}/{f}" for r, _, fs in os.walk(WALLS) for f in fs if f.endswith((".png", ".jpg")))
+        cands = sorted(f"{WALLS}/{f}" for f in os.listdir(WALLS) if ours(f) and f.endswith((".png", ".jpg"))) \
+            if os.path.isdir(WALLS) else []
         pick = [c for c in cands if "ridges" in c or "great-wave" in c]
         src = (pick or cands or [""])[0]
     if not src:

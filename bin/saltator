@@ -466,8 +466,20 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
             b=$(hyprctl monitors -j | jq --arg o "${3:-}" '(map(select(.name == $o))[0].id // 0) * 10')
             hyprd "hl.dsp.focus({workspace = $((b + ${2:-1}))})"
         else
-            umbriel msg workspace-switch "${2:-1}" ${3:+--output "$3"}
+            # newer Umbriel takes a name or --index N; older ones only the index
+            umbriel msg workspace-switch --index "${2:-1}" ${3:+--output "$3"} 2>/dev/null ||
+                umbriel msg workspace-switch "${2:-1}" ${3:+--output "$3"}
         fi ;;
+    files)
+        # Super+E: the first file manager there is
+        for fm in ski thunar nautilus dolphin nemo pcmanfm-qt pcmanfm caja; do
+            command -v "$fm" >/dev/null && { detach "$fm" "${2:-$HOME}"; exit 0; }
+        done
+        for tui in yazi lf ranger nnn; do
+            command -v "$tui" >/dev/null && { detach foot --app-id saltator-files "$tui" "${2:-$HOME}"; exit 0; }
+        done
+        notify-send -a saltator "No file manager" "install one, e.g. thunar or yazi"
+        ;;
     clip)
         # clipboard history (cliphist is started by umbriel autostart)
         pick=$(cliphist list | rofi -dmenu -i -p clip -display-columns 2 -theme "$SALTATOR/rofi.rasi") || exit 0

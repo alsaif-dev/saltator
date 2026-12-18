@@ -107,7 +107,7 @@ Then log in to Umbriel or Hyprland. saltator starts with it.
 ## Wallpapers
 
 saltator recolors any picture, so use your own. The installer can also set you up with two packs,
-both in `~/Pictures/Wallpapers/saltator`:
+straight in `~/Pictures/Wallpapers` (where the picker looks), named `saltator-*` and `classic-*`:
 
 - **generated**: 6 original pictures drawn on your machine (ridges, contours, halftone, dunes...)
 - **classics**: 16 public-domain paintings and space photos, downloaded from
@@ -132,6 +132,7 @@ both in `~/Pictures/Wallpapers/saltator`:
 | `Super+V` | clipboard history |
 | `Super+Q` | terminal (foot) |
 | `Super+B` | browser |
+| `Super+E` | file manager (whichever you have: ski, Thunar, Nautilus, Dolphin, Nemo, PCManFM, or yazi / lf in foot) |
 | `Super+C` | close window |
 | `Super+Z` / `Super+Alt+F` | float / maximize |
 | `Super+1..0`, `Super+Shift+1..0` | workspace, move window there |
