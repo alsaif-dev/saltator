@@ -602,6 +602,9 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
         quickshell ipc -p "$BARQML" call saltator launcher "${2:-}" >/dev/null 2>&1 || { pkill -x rofi || rofi -show drun -theme "$SALTATOR/rofi.rasi"; } ;;
     lock)
         lockqml=$SALTATOR/lock/shell.qml
+        # the idle lock is started by the bar, which runs with QT_QUICK_BACKEND=software: without the GPU
+        # the wallpaper blur (MultiEffect) isn't drawn, so the lock screen gets the GPU path like Mod+L's
+        unset QT_QUICK_BACKEND
         if [[ ${2:-} == preview ]]; then SALTATOR_LOCK_PREVIEW=1 detach quickshell -p "$lockqml"; exit 0; fi
         # flock = one lock screen at a time (held by the running locker)
         flock -n "$STATE/lock.lock" true || exit 0
