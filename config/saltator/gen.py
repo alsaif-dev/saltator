@@ -41,6 +41,12 @@ PALETTES = {
 }
 
 
+def matugen_conf():
+    """serpantinum's matugen config when it's installed (same colors as its app theming); matugen's own otherwise"""
+    c = f"{HOME}/.local/share/serpantinum/src/assets/matugen/config.toml"
+    return ["-c", c] if os.path.exists(c) else []
+
+
 def shade(hex_color, k):
     """hex_color with lightness scaled by k (<1 darker)"""
     r, g, b = (int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
@@ -183,7 +189,7 @@ def matugen_palette(path, source=None):
     one source color when given"""
     what = ["color", "hex", source] if source else ["image", path, "--source-color-index", "0"]
     out = subprocess.run(
-        ["matugen", *what, "-c", f"{HOME}/.local/share/serpantinum/src/assets/matugen/config.toml",
+        ["matugen", *what, *matugen_conf(),
          "-m", "dark", "-t", "scheme-tonal-spot", "-j", "hex", "--dry-run"],
         capture_output=True, text=True, check=True,
     ).stdout

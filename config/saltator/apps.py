@@ -10,6 +10,12 @@ HOME = os.path.expanduser("~")
 SALTATOR = f"{HOME}/.config/saltator"
 
 
+def matugen_conf():
+    """serpantinum's matugen config when it's installed (same colors as its app theming); matugen's own otherwise"""
+    c = f"{HOME}/.local/share/serpantinum/src/assets/matugen/config.toml"
+    return ["-c", c] if os.path.exists(c) else []
+
+
 def zen_profile():
     """chrome/ dir of the Zen profile in use (installs.ini Default=), or "" without Zen"""
     import configparser
@@ -117,7 +123,7 @@ def m3_json():
         source = ""
     what = ["color", "hex", source] if source else ["image", f"{STATE}/wall.png", "--source-color-index", "0"]
     out = subprocess.run(
-        ["matugen", *what, "-c", f"{HOME}/.local/share/serpantinum/src/assets/matugen/config.toml",
+        ["matugen", *what, *matugen_conf(),
          "-m", "dark", "-t", "scheme-tonal-spot", "-j", "hex", "--dry-run"],
         capture_output=True, text=True,
     ).stdout

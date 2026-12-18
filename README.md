@@ -6,7 +6,7 @@
 
 built on [Quickshell](https://quickshell.org), for [Umbriel](https://github.com/noctalia-dev/umbriel) or [Hyprland](https://hyprland.org)
 
-![desktop](docs/desk.png)
+![desktop](docs/desk.jpg)
 
 </div>
 
@@ -35,7 +35,13 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 - **Game mode** (`Super+Shift+G`): every key goes to the game except media keys.
 - **Login screen**: an SDDM theme that follows your wallpaper and colors.
 
-![control panel](docs/panel.png)
+![control panel](docs/panel.jpg)
+
+![wallpaper picker](docs/picker.jpg)
+
+![login screen](docs/login.jpg)
+
+<sub>Screenshots on the classics pack: <i>The Starry Night</i> (Van Gogh), <i>The Great Wave off Kanagawa</i> (Hokusai), <i>Wanderer above the Sea of Fog</i> (Friedrich). All public domain.</sub>
 
 ## Install
 
