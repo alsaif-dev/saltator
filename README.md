@@ -56,13 +56,14 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 | **EndeavourOS, Garuda, ArcoLinux** | should work: same packages as Arch (untested) |
 | **Manjaro** | maybe: its repos lag behind Arch, so Hyprland may be older than 0.57 or Quickshell too old |
 | **Void Linux** (glibc) | new, being tested. Umbriel only: packages from xbps, Umbriel built from source (Hyprland isn't in Void's repos) |
-| **Debian, Ubuntu, Mint, Fedora, openSUSE** | not yet: the installer needs `pacman` or `xbps` |
+| **Fedora** (45+) | new, tested in a VM. Umbriel only: packages from dnf; Umbriel, awww, satty, spotify-player, wl-gammarelay-rs and mpvpaper built from source (first install ~25 min) |
+| **Debian, Ubuntu, Mint, openSUSE** | not yet: the installer needs `pacman`, `xbps` or `dnf` |
 | **NixOS** | no |
 
 You also need:
 
 - **Wayland** with [Umbriel](https://github.com/noctalia-dev/umbriel) or **Hyprland 0.57+** (the Lua config)
-- **logind**: lock on suspend, reboot / power off. systemd on Arch, elogind on Void (the installer enables it)
+- **logind**: lock on suspend, reboot / power off. systemd on Arch and Fedora, elogind on Void (the installer enables it)
 - on Arch, **an AUR helper** (`yay` or `paru`) for Umbriel, which isn't in the official repos
 
 On Void the installer also does what systemd does on Arch: enables the dbus, elogind, polkit and
@@ -70,6 +71,11 @@ NetworkManager runit services (not NetworkManager if another network service run
 to switch), links pipewire's wireplumber + pulse config, adds you to the video / input / audio groups
 and puts `~/.local/bin` on PATH in `~/.profile`. It doesn't enable SDDM by itself (that starts it at
 once); it prints the command. Reboot once afterwards.
+
+On Fedora, what isn't in Fedora's repos is built: Umbriel and mpvpaper into `/usr/local`, the Rust
+tools with `cargo install` into `~/.local/bin`. Fedora's matugen is the older 3.x; saltator handles
+both. A minimal Fedora (Server, Cloud) has no login screen: pick SDDM in the installer, or start
+Umbriel with `start-umbriel` from a TTY.
 
 The shell itself (QML and scripts) isn't tied to a distro. Only the installer's package step is.
 

@@ -174,6 +174,8 @@ def detect_distro():
     ids = (osr.get("ID", "") + " " + osr.get("ID_LIKE", "")).replace('"', "").split()
     if "void" in ids or shutil.which("xbps-install"):
         return "void"
+    if "fedora" in ids or shutil.which("dnf"):
+        return "fedora"
     if "arch" in ids or shutil.which("pacman"):
         return "arch"
     return ""
@@ -197,13 +199,38 @@ VOID_BUILD = ["base-devel", "git", "meson", "ninja", "pkg-config", "wlroots0.20-
               "tomlplusplus-devel", "json-c++", "cairo-devel", "pango-devel", "libdrm-devel", "libdisplay-info-devel",
               "lcms2-devel", "libxcb-devel", "xcb-util-wm-devel", "jemalloc-devel", "hwids"]
 # commands that stand for a package the installer builds or downloads
-PROVIDES_CMD = {"umbriel-git": "umbriel", "sptlrx-bin": "sptlrx"}
+PROVIDES_CMD = {"umbriel-git": "umbriel", "sptlrx-bin": "sptlrx", "awww": "awww-daemon", "satty": "satty",
+                "wl-gammarelay-rs": "wl-gammarelay-rs", "spotify-player": "spotify_player", "mpvpaper": "mpvpaper"}
+
+
+# Fedora names for PACKAGES; None = not in Fedora's repos (built, downloaded or from a COPR, see FEDORA_EXTRA)
+FEDORA_NAMES = {
+    "python-pillow": "python3-pillow", "imagemagick": "ImageMagick", "ffmpeg": "ffmpeg-free",
+    "networkmanager": "NetworkManager", "libpulse": "pulseaudio-utils", "noto-fonts": "google-noto-sans-mono-fonts",
+    "noto-fonts-emoji": "google-noto-color-emoji-fonts", "qt6-svg": "qt6-qtsvg", "qt6-imageformats": "qt6-qtimageformats",
+    "qt6-multimedia": "qt6-qtmultimedia", "tesseract-data-eng": "tesseract-langpack-eng",
+    # not in Fedora: built from source (BUILDERS) or not offered (hyprland, polkit-gnome)
+    "umbriel-git": None, "awww": None, "satty": None, "wl-gammarelay-rs": None, "spotify-player": None,
+    "mpvpaper": None, "sptlrx-bin": None, "hyprland": None, "polkit-gnome": None,
+}
+# a minimal Fedora (cloud / server / netinstall) lacks the desktop plumbing Workstation has
+FEDORA_SESSION = ["pipewire", "pipewire-pulseaudio", "xdg-desktop-portal", "xdg-desktop-portal-gtk",
+                  "xorg-x11-server-Xwayland", "mesa-dri-drivers", "fontconfig", "xdg-user-dirs"]
+FEDORA_BUILD = ["gcc-c++", "meson", "ninja-build", "pkgconf", "git", "wlroots-devel", "wayland-devel",
+                "wayland-protocols-devel", "libxkbcommon-devel", "libinput-devel", "libei-devel", "pixman-devel",
+                "libeis-devel", "tomlplusplus-devel", "json-devel", "cairo-devel", "pango-devel", "libdrm-devel", "libdisplay-info-devel",
+                "lcms2-devel", "libxcb-devel", "xcb-util-wm-devel", "jemalloc-devel", "systemd-devel", "hwdata"]
+
+NAMES = {"void": VOID_NAMES, "fedora": FEDORA_NAMES}
+SESSION = {"void": VOID_SESSION, "fedora": FEDORA_SESSION}
+BUILD_DEPS = {"void": VOID_BUILD, "fedora": FEDORA_BUILD}
+NATIVE = DISTRO in ("void", "fedora")   # no AUR: what the repos lack is built / downloaded by us
 
 
 def pkg_name(p):
     """the distro's name for an Arch-named package ("" = none there)"""
-    if DISTRO == "void":
-        v = VOID_NAMES.get(p, p)
+    if DISTRO in NAMES:
+        v = NAMES[DISTRO].get(p, p)
         return v or ""
     return p
 
@@ -224,8 +251,17 @@ def xbps_sets():
     return installed, repo
 
 
+def rpm_sets():
+    try:
+        installed = set(run(["rpm", "-qa", "--qf", "%{NAME}\\n"]).stdout.split())
+        repo = set(run(["dnf", "repoquery", "--quiet", "--available", "--qf", "%{name}\\n"]).stdout.split())
+    except FileNotFoundError:
+        installed, repo = set(), set()
+    return installed, repo
+
+
 def pkg_sets():
-    return xbps_sets() if DISTRO == "void" else pacman_sets()
+    return {"void": xbps_sets, "fedora": rpm_sets}.get(DISTRO, pacman_sets)()
 
 
 def pacman_sets():
@@ -311,21 +347,21 @@ class App:
         has_umb = shutil.which("umbriel") is not None
         has_hypr = shutil.which("Hyprland") is not None
         comp = 2 if has_umb and has_hypr else 1 if has_hypr else 0
-        if DISTRO == "void":
+        if NATIVE:
             comp = 0
         sddm_on = os.path.exists("/usr/lib/systemd/system/sddm.service") or shutil.which("sddm") is not None
         self.opts = [
             Opt("packages", "packages", [], desc=(
                 "Everything saltator runs on, for the choices on the left.",
-                "Missing ones are installed with pacman; AUR ones with yay or paru.") if DISTRO != "void" else (
+                "Missing ones are installed with pacman; AUR ones with yay or paru.") if not NATIVE else (
                 "Everything saltator runs on, for the choices on the left.",
-                "Missing ones are installed with xbps; Umbriel is built from source",
-                "(~5 min) into /usr/local, sptlrx comes from its GitHub release.")),
-            Opt("compositor", "compositor", ["umbriel", "hyprland", "both"] if DISTRO != "void" else ["umbriel"], comp,
+                f"Missing ones are installed with {PM[DISTRO]['name']}; what the repos lack (*) is built",
+                "from source (Umbriel ~5 min into /usr/local, Rust tools into ~/.local).")),
+            Opt("compositor", "compositor", ["umbriel", "hyprland", "both"] if not NATIVE else ["umbriel"], comp,
                 desc=("The window manager saltator sits on.",
-                      "Umbriel is the main target; Hyprland (0.57+, Lua config) works too.") if DISTRO != "void" else (
+                      "Umbriel is the main target; Hyprland (0.57+, Lua config) works too.") if not NATIVE else (
                       "The window manager saltator sits on.",
-                      "On Void only Umbriel: Hyprland isn't in Void's repos.")),
+                      f"On {DISTRO.capitalize()} only Umbriel: Hyprland isn't in its official repos.")),
             Opt("config", "config", ["saltator's", "keep mine"], 0, desc=(
                 "Use saltator's compositor config, or leave yours alone.",
                 "Yours is saved first and comes back on uninstall.")),
@@ -371,11 +407,11 @@ class App:
         if self.on("sddm"):
             groups.add("sddm")
         pk = [p for p in PACKAGES if p[1] in groups]
-        if DISTRO == "void":
+        if NATIVE:
             pk = [p for p in pk if pkg_name(p[0]) or p[0] in PROVIDES_CMD]
-            pk += [(n, "void", "session") for n in VOID_SESSION]
-            if "umbriel" in groups:
-                pk += [(n, "void", "to build Umbriel") for n in VOID_BUILD]
+            pk += [(n, DISTRO, "session") for n in SESSION[DISTRO]]
+            if "umbriel" in groups and not shutil.which("umbriel"):
+                pk += [(n, DISTRO, "to build Umbriel") for n in BUILD_DEPS[DISTRO]]
         return pk
 
     def have(self, name):
@@ -479,7 +515,7 @@ class App:
                     tag = "" if (pkg_name(name) or name) in self.repo else "*"
                     line += (fg(DIM) + "· " if ok else fg(BRIGHT) + BOLD + "+ ") + clip(name + tag, colw - 3).ljust(colw - 2) + R
             out.append(line)
-        out += ["", fg(FAINT) + "+ to install   * " + ("built / downloaded" if DISTRO == "void" else "from the AUR") + R]
+        out += ["", fg(FAINT) + "+ to install   * " + ("built / downloaded" if NATIVE else "from the AUR") + R]
         return out
 
     def render(self):
@@ -601,8 +637,8 @@ def aur_helper():
 
 
 def install_packages(app):
-    if DISTRO == "void":
-        return install_packages_void(app)
+    if NATIVE:
+        return install_packages_native(app)
     say("Packages")
     miss = app.missing()
     if not miss:
@@ -624,25 +660,33 @@ def install_packages(app):
 BUILD = f"{HOME}/.cache/saltator-build"
 
 
-def install_packages_void(app):
-    say("Packages (xbps)")
-    sh(["sudo", "xbps-install", "-Sy"])
+PM = {
+    "void": {"name": "xbps", "sync": ["sudo", "xbps-install", "-Sy"], "add": ["sudo", "xbps-install", "-y"]},
+    "fedora": {"name": "dnf", "sync": ["sudo", "dnf", "makecache", "-q"], "add": ["sudo", "dnf", "install", "-y"]},
+}
+
+
+def install_packages_native(app):
+    pm = PM[DISTRO]
+    say(f"Packages ({pm['name']})")
+    if DISTRO == "fedora":
+        fedora_repos(app)
+    sh(pm["sync"])
     app.refresh()
     miss = app.missing()
     names = sorted({pkg_name(p) for p in miss if pkg_name(p)})
     repo = [n for n in names if n in app.repo]
     gone = [n for n in names if n not in app.repo]
-    if repo and not sh(["sudo", "xbps-install", "-y", *repo]):
+    if repo and not sh([*pm["add"], *repo]):
         # one broken package shouldn't stop the rest
         for n in repo:
-            sh(["sudo", "xbps-install", "-y", n], stdout=subprocess.DEVNULL)
+            sh([*pm["add"], n], stdout=subprocess.DEVNULL)
     if gone:
-        note("not in your xbps repos (skipped): " + " ".join(gone), B)
+        note(f"not in your {pm['name']} repos (skipped): " + " ".join(gone), B)
     app.refresh()
-    if "umbriel-git" in miss:
-        build_umbriel()
-    if "sptlrx-bin" in miss:
-        get_sptlrx()
+    for p in miss:
+        if p in BUILDERS and not app.have(p):
+            BUILDERS[p]()
     app.refresh()
 
 
@@ -657,8 +701,9 @@ def build_umbriel():
         return
     # -Dinit=none: no systemd / dinit user units, start-umbriel runs it directly. werror off: newer
     # libinput / compilers than upstream tests with shouldn't stop the build
+    # Fedora has systemd: keep Umbriel's session units (graphical-session.target for portals etc.)
     opts = ["--prefix=/usr/local", "--buildtype=release", "-Db_ndebug=true", "-Dwerror=false",
-            "-Dinit=none", "-Dtests=disabled", "-Dharness=disabled"]
+            "-Dinit=" + ("systemd" if DISTRO == "fedora" else "none"), "-Dtests=disabled", "-Dharness=disabled"]
     bdir = f"{src}/build"
     ok = sh(["meson", "setup", *(["--reconfigure"] if os.path.isdir(bdir) else []), bdir, src, *opts])
     if not (ok and sh(["meson", "compile", "-C", bdir]) and sh(["sudo", "meson", "install", "-C", bdir, "--no-rebuild"])):
@@ -690,6 +735,53 @@ def get_sptlrx():
         note(f"sptlrx {rel.get('tag_name', '')} -> ~/.local/bin")
     except Exception as e:
         note(f"couldn't get sptlrx ({e}); synced lyrics in the terminal won't work", B)
+
+
+def fedora_repos(app):
+    """nothing extra yet: Fedora's own repos carry quickshell and matugen"""
+
+
+def need(pkgs):
+    """build dependencies, only when a build actually runs"""
+    app_pkgs = pkg_sets()[0]
+    miss = [p for p in pkgs if p not in app_pkgs]
+    if miss:
+        sh([*PM[DISTRO]["add"], *miss], stdout=subprocess.DEVNULL)
+
+
+def cargo_build(title, args, deps=()):
+    """cargo install into ~/.local (bin/ is on PATH), no sudo"""
+    say(f"{title} (cargo)")
+    need(["cargo", *deps])
+    if not sh(["cargo", "install", "--locked", "--root", f"{HOME}/.local", *args]):
+        note(f"{title} didn't build; output above", RED)
+
+
+def build_mpvpaper():
+    say("mpvpaper (from source)")
+    need(["meson", "ninja-build", "gcc", "git", "mpv-devel", "wayland-devel", "wayland-protocols-devel"])
+    src = f"{BUILD}/mpvpaper"
+    if not os.path.isdir(f"{src}/.git") and not sh(["git", "clone", "--depth", "1", "https://github.com/GhostNaN/mpvpaper", src]):
+        return
+    bdir = f"{src}/build"
+    if not (sh(["meson", "setup", *(["--reconfigure"] if os.path.isdir(bdir) else []), bdir, src, "--prefix=/usr/local"])
+            and sh(["meson", "compile", "-C", bdir]) and sh(["sudo", "meson", "install", "-C", bdir, "--no-rebuild"])):
+        note("mpvpaper didn't build; animated wallpapers won't play", RED)
+
+
+# packages the distro lacks -> how we get them (checked after the repo install)
+BUILDERS = {
+    "umbriel-git": build_umbriel,
+    "sptlrx-bin": get_sptlrx,
+    # the release tag: master doesn't always build
+    "awww": lambda: cargo_build("awww", ["--git", "https://codeberg.org/LGFae/awww", "--tag", "v0.12.1", "awww", "awww-daemon"],
+                                ["lz4-devel", "libdav1d-devel", "wayland-devel"]),
+    "satty": lambda: cargo_build("satty", ["satty"], ["gtk4-devel", "libadwaita-devel", "libepoxy-devel"]),
+    "wl-gammarelay-rs": lambda: cargo_build("wl-gammarelay-rs", ["wl-gammarelay-rs"]),
+    "spotify-player": lambda: cargo_build("spotify-player", ["spotify_player"],
+                                          ["alsa-lib-devel", "openssl-devel", "dbus-devel", "libxcb-devel"]),
+    "mpvpaper": build_mpvpaper,
+}
 
 
 # ---- runit services, pipewire, groups: what systemd did on Arch
@@ -1207,7 +1299,7 @@ def tui():
 
 def main():
     if not DISTRO and not ({"--help", "-h", "--uninstall"} & set(sys.argv)):
-        sys.exit("saltator installer: Arch (pacman) and Void (xbps) only for now")
+        sys.exit("saltator installer: Arch (pacman), Void (xbps) and Fedora (dnf) only for now")
     if os.geteuid() == 0:
         sys.exit("saltator installer: run it as your user, it asks for sudo when it needs it")
     if "--install" in sys.argv:

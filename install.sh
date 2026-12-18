@@ -4,7 +4,7 @@
 #   from the web:  curl -fsSL https://raw.githubusercontent.com/ignatiliya1/saltator/main/install.sh | bash
 set -euo pipefail
 
-# git + python3 first (a fresh Void has neither)
+# git + python3 first (a fresh Void or minimal Fedora may lack them)
 need() {
     local miss=() c
     for c in "$@"; do command -v "$c" >/dev/null || miss+=("$c"); done
@@ -13,8 +13,10 @@ need() {
         sudo pacman -S --needed --noconfirm "${miss[@]/python3/python}"
     elif command -v xbps-install >/dev/null; then
         sudo xbps-install -Sy "${miss[@]}"
+    elif command -v dnf >/dev/null; then
+        sudo dnf install -y "${miss[@]}"
     else
-        echo "saltator: needs Arch (pacman) or Void (xbps)" >&2; exit 1
+        echo "saltator: needs Arch (pacman), Void (xbps) or Fedora (dnf)" >&2; exit 1
     fi
 }
 

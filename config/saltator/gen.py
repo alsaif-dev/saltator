@@ -47,6 +47,26 @@ def matugen_conf():
     return ["-c", c] if os.path.exists(c) else []
 
 
+
+def run_matugen(what, check=False):
+    """matugen's JSON on stdout. matugen 3.x (Fedora 45) has no --source-color-index: it takes the first
+    color itself, so retry without it. stdin closed: never wait for an interactive pick"""
+    cmd = lambda w: ["matugen", *w, *matugen_conf(), "-m", "dark", "-t", "scheme-tonal-spot", "-j", "hex", "--dry-run"]
+    r = subprocess.run(cmd(what), capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if r.returncode and "--source-color-index" in what:
+        i = what.index("--source-color-index")
+        r = subprocess.run(cmd(what[:i] + what[i + 2:]), capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if check and r.returncode:
+        raise subprocess.CalledProcessError(r.returncode, cmd(what), r.stdout, r.stderr)
+    return r.stdout
+
+
+def mcolor(v):
+    """one color from matugen JSON: 4.x {"dark": {"color": "#.."}}, 3.x {"dark": "#.."}"""
+    d = v["dark"]
+    return d["color"] if isinstance(d, dict) else d
+
+
 def shade(hex_color, k):
     """hex_color with lightness scaled by k (<1 darker)"""
     r, g, b = (int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
@@ -188,12 +208,8 @@ def matugen_palette(path, source=None):
     """Material You palette straight from the image (same scheme as the matugen app theming), or from
     one source color when given"""
     what = ["color", "hex", source] if source else ["image", path, "--source-color-index", "0"]
-    out = subprocess.run(
-        ["matugen", *what, *matugen_conf(),
-         "-m", "dark", "-t", "scheme-tonal-spot", "-j", "hex", "--dry-run"],
-        capture_output=True, text=True, check=True,
-    ).stdout
-    c = {k: v["dark"]["color"] for k, v in json.loads(out[out.index("{"):])["colors"].items()}
+    out = run_matugen(what, check=True)
+    c = {k: mcolor(v) for k, v in json.loads(out[out.index("{"):])["colors"].items()}
     r, g, b = (int(c["primary"][i:i + 2], 16) / 255 for i in (1, 3, 5))
     h, l, s = colorsys.rgb_to_hls(r, g, b)
     return {

@@ -16,6 +16,26 @@ def matugen_conf():
     return ["-c", c] if os.path.exists(c) else []
 
 
+
+def run_matugen(what, check=False):
+    """matugen's JSON on stdout. matugen 3.x (Fedora 45) has no --source-color-index: it takes the first
+    color itself, so retry without it. stdin closed: never wait for an interactive pick"""
+    cmd = lambda w: ["matugen", *w, *matugen_conf(), "-m", "dark", "-t", "scheme-tonal-spot", "-j", "hex", "--dry-run"]
+    r = subprocess.run(cmd(what), capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if r.returncode and "--source-color-index" in what:
+        i = what.index("--source-color-index")
+        r = subprocess.run(cmd(what[:i] + what[i + 2:]), capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if check and r.returncode:
+        raise subprocess.CalledProcessError(r.returncode, cmd(what), r.stdout, r.stderr)
+    return r.stdout
+
+
+def mcolor(v):
+    """one color from matugen JSON: 4.x {"dark": {"color": "#.."}}, 3.x {"dark": "#.."}"""
+    d = v["dark"]
+    return d["color"] if isinstance(d, dict) else d
+
+
 def zen_profile():
     """chrome/ dir of the Zen profile in use (installs.ini Default=), or "" without Zen"""
     import configparser
@@ -122,11 +142,7 @@ def m3_json():
     except OSError:
         source = ""
     what = ["color", "hex", source] if source else ["image", f"{STATE}/wall.png", "--source-color-index", "0"]
-    out = subprocess.run(
-        ["matugen", *what, *matugen_conf(),
-         "-m", "dark", "-t", "scheme-tonal-spot", "-j", "hex", "--dry-run"],
-        capture_output=True, text=True,
-    ).stdout
+    out = run_matugen(what)
     if "{" not in out:
         return False
     write(M3_JSON, out[out.index("{"):])
