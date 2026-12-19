@@ -1,5 +1,6 @@
 // app launcher (Mod+R / `saltator launcher [mode]` / Apps bar widget): blocky box in the middle of the focused output
-// query prefixes: "=" calculator, ">" shell command (Shift+Enter in foot), "/" clipboard history (cliphist);
+// query prefixes: "=" calculator, ">" shell command (Shift+Enter in foot), "/" clipboard history (cliphist),
+// "!" emoji + kaomoji (emoji.json, Enter copies), "#" color picker / a hex code to copy;
 // plain math without "=" also shows a result row. apps rank by match quality + how often you open them
 // (~/.local/state/saltator/launcher.json)
 import QtQuick
@@ -47,10 +48,19 @@ PanelWindow {
 
     // ---- query -> rows [{kind, title, sub, icon, run}]
     readonly property string query: field.text
-    readonly property string mode: query.startsWith("=") ? "calc" : query.startsWith(">") ? "cmd" : query.startsWith("/") ? "clip" : "apps"
+    readonly property string mode: query.startsWith("=") ? "calc" : query.startsWith(">") ? "cmd" : query.startsWith("/") ? "clip"
+        : query.startsWith("!") ? "emoji" : query.startsWith("#") ? "color" : "apps"
     readonly property string term: (mode === "apps" ? query : query.slice(1)).trim()
 
     onModeChanged: if (mode === "clip" && visible) clipProc.running = true
+
+    // emoji.json: { emoji: [[char, name, group]], kaomoji: [[face, tags]] }, read the first time "!" is typed
+    property var emojiData: null
+    FileView {
+        path: win.mode === "emoji" || win.emojiData ? Qt.resolvedUrl("emoji.json").toString().replace("file://", "") : ""
+        onLoaded: { try { win.emojiData = JSON.parse(text()); } catch (e) {} }
+    }
+    function copy(text) { Quickshell.execDetached(["wl-copy", "--", text]); }
 
     // safe-ish math: digits, operators, parens, a few names from Math
     function calc(expr) {
@@ -151,6 +161,33 @@ PanelWindow {
                 run: term ? (shift => Quickshell.execDetached(clean(shift ? ["foot", "--hold", "sh", "-c", term] : ["sh", "-c", term]))) : null,
             });
         }
+        if (mode === "emoji") {
+            if (!emojiData) return [{ kind: "emoji", title: "loading...", sub: "", icon: "", run: null }];
+            const words = q.split(/\s+/).filter(w => w);
+            const hit = text => words.every(w => text.includes(w));
+            // kaomoji first while browsing (they're the rarer thing to find elsewhere), best matches first while searching
+            const kao = emojiData.kaomoji.filter(k => hit(k[1] + " " + k[0].toLowerCase()))
+                .map(k => ({ kind: "kao", title: k[0], sub: k[1], icon: "", run: () => win.copy(k[0]) }));
+            const emo = [];
+            for (const e of emojiData.emoji) {
+                if (!hit(e[1] + " " + e[2])) continue;
+                emo.push({ kind: "emoji", glyph: e[0], title: e[1], sub: e[2], icon: "", run: () => win.copy(e[0]),
+                    s: !q ? 0 : e[1] === q ? 3 : e[1].startsWith(q) ? 2 : e[1].split(" ").some(w => w.startsWith(words[0])) ? 1 : 0 });
+                if (emo.length >= 400) break;
+            }
+            emo.sort((a, b) => b.s - a.s);
+            const both = q ? emo.slice(0, 60).concat(kao) : kao.concat(emo.slice(0, 60));
+            if (!both.length) both.push({ kind: "emoji", title: "nothing matches", sub: "try a word like cat, heart, shrug", icon: "", run: null });
+            return both;
+        }
+        if (mode === "color") {
+            // a hex code typed after "#" gets a copy row with its swatch; the picker is always there
+            const hex = /^([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(term) ? "#" + term.toLowerCase() : "";
+            if (hex) out.push({ kind: "color", swatch: hex, title: hex, sub: "Enter copies", icon: "", run: () => win.copy(hex) });
+            out.push({ kind: "color", title: "pick a color from the screen", sub: "click anywhere  ·  the hex code is copied", icon: "",
+                run: () => Quickshell.execDetached(["sh", "-c", "sleep 0.25; exec saltator pick"]) });
+            return out;
+        }
         if (mode === "clip") {
             for (const line of clips) {
                 const text = line.slice(line.indexOf("\t") + 1);
@@ -185,6 +222,9 @@ PanelWindow {
                 const a = it.a;
                 out.push({ kind: "app", title: a.name, sub: a.genericName || a.comment || "", icon: a.icon, run: () => win.launch(a) });
             }
+            if (q.length >= 4 && ["color picker", "colour picker", "pick color", "eyedropper"].some(w => w.startsWith(q) || q.startsWith(w.split(" ")[0]) && w.includes(q)))
+                out.unshift({ kind: "color", title: "pick a color from the screen", sub: "or type # in the launcher", icon: "",
+                    run: () => Quickshell.execDetached(["sh", "-c", "sleep 0.25; exec saltator pick"]) });
             if (!out.length && inCat) out.push({ kind: "app", title: "nothing in " + cat + " yet", sub: "add apps in settings > launcher", icon: "", run: () => { Theme.settingsPage = "launcher"; Theme.settingsOpen = true; } });
             if (!out.length && q) out.push({ kind: "cmd", title: "run  " + term, sub: "no app matches  ·  Enter runs it as a command", icon: "", run: shift => Quickshell.execDetached(shift ? ["foot", "--hold", "sh", "-c", term] : ["sh", "-c", term]) });
         }
@@ -226,13 +266,13 @@ PanelWindow {
                 Item {
                     width: parent.width; height: 18
                     GradText {
-                        raw: ({ apps: "APPS", calc: "CALCULATOR", cmd: "RUN", clip: "CLIPBOARD" })[win.mode]
+                        raw: ({ apps: "APPS", calc: "CALCULATOR", cmd: "RUN", clip: "CLIPBOARD", emoji: "EMOJI", color: "COLOR" })[win.mode]
                         font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 2
                         color: Theme.c.mid
                     }
                     GradText {
                         anchors.right: parent.right
-                        raw: "=  calc    >  run    /  clipboard"
+                        raw: "=  calc   >  run   /  clip   !  emoji   #  color"
                         font.family: Theme.font; font.pixelSize: 13
                         color: Theme.c.dim
                     }
@@ -345,13 +385,31 @@ PanelWindow {
                                 color: row.current ? Theme.c.bg : Theme.c.fg
                             }
                         }
+                        Text {
+                            visible: !!row.modelData.glyph
+                            x: 10
+                            width: 26
+                            anchors.verticalCenter: parent.verticalCenter
+                            horizontalAlignment: Text.AlignHCenter
+                            text: row.modelData.glyph ?? ""
+                            font.pixelSize: 20
+                        }
+                        Rectangle {
+                            visible: !!row.modelData.swatch
+                            x: 10
+                            width: 26; height: 26
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: row.modelData.swatch ?? "transparent"
+                            border.width: 1
+                            border.color: row.current ? Theme.c.bg : Theme.c.mid
+                        }
                         GradText {
-                            visible: !row.showIcon && !(row.modelData.kind === "app" && row.iconStyle === "letters")
+                            visible: !row.showIcon && !(row.modelData.kind === "app" && row.iconStyle === "letters") && !row.modelData.glyph && !row.modelData.swatch
                             x: 10
                             width: 24
                             anchors.verticalCenter: parent.verticalCenter
                             horizontalAlignment: Text.AlignHCenter
-                            raw: ({ app: "·", calc: "=", cmd: ">", clip: "/" })[row.modelData.kind]
+                            raw: ({ app: "·", calc: "=", cmd: ">", clip: "/", kao: "!", emoji: "!", color: "#" })[row.modelData.kind]
                             font.family: Theme.font; font.pixelSize: 13; font.bold: true
                             color: row.current ? Theme.c.bg : Theme.c.mid
                         }

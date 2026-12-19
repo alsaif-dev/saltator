@@ -194,6 +194,7 @@ PACKAGES = [
     ("jq", "core", "settings in scripts"),
     ("grim", "core", "screenshots"),
     ("slurp", "core", "area picking, color picker"),
+    ("psmisc", "core", "fuser: the privacy widget's camera check"),
     ("wl-clipboard", "core", "clipboard"),
     ("cliphist", "core", "clipboard history"),
     ("ffmpeg", "core", "video frames, recordings"),
@@ -205,6 +206,7 @@ PACKAGES = [
     ("libpulse", "core", "sound devices, alarm sound"),
     ("playerctl", "core", "media keys"),
     ("libnotify", "core", "notify-send"),
+    ("pacman-contrib", "core", "checkupdates: the updates widget"),
     ("zenity", "core", "file picker (pfp)"),
     ("glib2", "core", "gdbus: lock on suspend"),
     ("gtk3", "core", "gtk-launch for apps"),
@@ -265,7 +267,7 @@ VOID_NAMES = {
     "python-pillow": "python3-Pillow", "imagemagick": "ImageMagick", "networkmanager": "NetworkManager",
     "libpulse": "pulseaudio-utils", "glib2": "glib", "gtk3": "gtk+3", "noto-fonts": "noto-fonts-ttf",
     "tesseract": "tesseract-ocr", "tesseract-data-eng": "tesseract-ocr-eng",
-    "umbriel-git": None, "hyprland": None, "sptlrx-bin": None, "fish": "fish-shell",
+    "umbriel-git": None, "hyprland": None, "sptlrx-bin": None, "fish": "fish-shell", "pacman-contrib": None,
 }
 # what systemd + Arch's dependencies brought along: session plumbing, and headers to build Umbriel
 VOID_SESSION = ["dbus", "elogind", "polkit", "polkit-gnome", "pipewire", "alsa-pipewire", "mesa-dri", "xorg-server-xwayland",
@@ -288,7 +290,7 @@ FEDORA_NAMES = {
     "qt6-multimedia": "qt6-qtmultimedia", "tesseract-data-eng": "tesseract-langpack-eng",
     # not in Fedora: built from source (BUILDERS) or not offered (hyprland, polkit-gnome)
     "umbriel-git": None, "awww": None, "satty": None, "wl-gammarelay-rs": None, "spotify-player": None,
-    "mpvpaper": None, "sptlrx-bin": None, "hyprland": None, "polkit-gnome": None, "starship": None,
+    "mpvpaper": None, "sptlrx-bin": None, "hyprland": None, "polkit-gnome": None, "starship": None, "pacman-contrib": None,
 }
 # a minimal Fedora (cloud / server / netinstall) lacks the desktop plumbing Workstation has
 FEDORA_SESSION = ["pipewire", "pipewire-pulseaudio", "xdg-desktop-portal", "xdg-desktop-portal-gtk",

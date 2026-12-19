@@ -1591,13 +1591,22 @@ FloatingWindow {
                                     color: got ? Theme.c.bg_alt : "transparent"
                                     border.width: got ? 0 : 1
                                     border.color: Theme.c.dim
-                                    Column {
-                                        x: 12
+                                    // its tier's trophy once unlocked, a silhouette before (Theme.achIcon)
+                                    Image {
+                                        x: 8
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width - 24
+                                        width: 32; height: 32
+                                        smooth: false
+                                        cache: false
+                                        source: Theme.trophyGen > 0 ? "file://" + Theme.achIcon(modelData.id, parent.got) : ""
+                                    }
+                                    Column {
+                                        x: 48
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - 60
                                         spacing: 2
                                         GradText {
-                                            raw: (parent.parent.got ? "★ " : "☆ ") + (parent.parent.got ? Theme.tr(modelData.name) : "???")
+                                            raw: parent.parent.got ? Theme.tr(modelData.name) : "???"
                                             tr: false
                                             font.family: Theme.font; font.pixelSize: 13
                                             color: parent.parent.got ? Theme.c.bright : Theme.c.dim

@@ -25,6 +25,50 @@ ShellRoot {
     readonly property string vol: !sink?.audio ? "--" : sink.audio.muted ? "MUTE" : Math.round(sink.audio.volume * 100) + "%"
     readonly property int btConnected: Bluetooth.devices.values.filter(d => d.connected).length
 
+    // ---- privacy: who's using the mic, the camera, the screen (bar widget "privacy")
+    // mic: an app recording audio that isn't just what's playing (cava, recorders of desktop sound listen to a sink)
+    // screen: a screen-cast stream from the portal (cameras are video sources too, but they name a device.api)
+    // camera: anything holding /dev/video* open (apps often skip PipeWire for it), checked every 5 s
+    readonly property bool privacyOn: Theme.widget("privacy")
+    readonly property var streams: privacyOn ? Pipewire.nodes.values.filter(n => n.isStream || (n.properties ?? {})["media.class"] === "Video/Source") : []
+    PwObjectTracker { objects: root.streams }
+    function appOf(n) {
+        const p = n.properties ?? {};
+        return p["application.name"] || p["application.process.binary"] || p["node.description"] || n.name || "?";
+    }
+    readonly property var micApps: streams.filter(n => {
+        const p = n.properties ?? {};
+        return p["media.class"] === "Stream/Input/Audio" && p["stream.capture.sink"] !== "true" && !String(p["target.object"] ?? "").endsWith(".monitor");
+    }).map(appOf).filter((a, i, all) => all.indexOf(a) === i)
+    readonly property var screenApps: streams.filter(n => {
+        const p = n.properties ?? {};
+        return ["Video/Source", "Stream/Output/Video"].includes(p["media.class"]) && !p["device.api"];
+    }).map(appOf).filter((a, i, all) => all.indexOf(a) === i)
+    property var camApps: []
+    Process {
+        id: camProc
+        command: ["sh", "-c", 'set -- /dev/video*; [ -e "$1" ] || exit 0; for p in $(fuser "$@" 2>/dev/null); do c=$(cat /proc/$p/comm 2>/dev/null); [ "$c" = wireplumber ] || echo "$c"; done | sort -u']
+        stdout: StdioCollector { onStreamFinished: root.camApps = text.split("\n").filter(l => l) }
+    }
+    Timer { running: root.privacyOn; interval: 5000; repeat: true; triggeredOnStart: true; onTriggered: if (!camProc.running) camProc.running = true }
+
+    // ---- pending package updates (bar widget "updates"): ~/.config/saltator/updates.sh, 10 s after start then hourly;
+    // clicking runs the update in foot and counts again when it closes
+    readonly property string updatesSh: Theme.home + "/.config/saltator/updates.sh"
+    property int updates: 0
+    Process {
+        id: updCount
+        command: ["bash", root.updatesSh, "count"]
+        stdout: StdioCollector { onStreamFinished: root.updates = parseInt(text) || 0 }
+    }
+    property bool updChecked: false
+    Timer { running: Theme.widget("updates"); interval: root.updChecked ? 3600000 : 10000; repeat: true; onTriggered: { root.updChecked = true; if (!updCount.running) updCount.running = true; } }
+    Process {
+        id: updRun
+        command: ["env", "-u", "QT_QUICK_BACKEND", "foot", "--app-id", "saltator-update", "--title", "updates", "bash", root.updatesSh, "run"]
+        onExited: updCount.running = true
+    }
+
     // auto-lock / screens off / lock on suspend
     Idle { paused: !!Theme.states.awake || root.gameMode }
 
@@ -319,6 +363,8 @@ ShellRoot {
                     function shown(key) {
                         if (key === "media") return Theme.settings.show_media !== false && root.player !== null && !!root.player.trackTitle;
                         if (key === "battery") return Batteries.devices.length > 0 || Batteries.denied.length > 0;
+                        if (key === "privacy") return root.micApps.length + root.camApps.length + root.screenApps.length > 0;
+                        if (key === "updates") return root.updates > 0;
                         return true;
                     }
                     function widget(key) {
@@ -327,6 +373,7 @@ ShellRoot {
                             cpu: cCpu, ram: cRam, temp: cTemp, disk: cDisk, battery: cBattery, uptime: cUptime,
                             tray: cTray, notifs: cNotifs, vol: cVol, net: cNet, bt: cBt,
                             launcher: cLauncher, lock: cLock, panel: cPanel, mood: cMood,
+                            privacy: cPrivacy, updates: cUpdates,
                         })[key] ?? null;
                     }
 
@@ -480,6 +527,26 @@ ShellRoot {
                         }
                     }
                     Component { id: cUptime; Label { raw: "UP " + SysInfo.uptime } }
+                    // MIC / CAM / SCR while something uses them (bold, bright); click names the apps
+                    Component {
+                        id: cPrivacy
+                        Label {
+                            raw: [root.micApps.length ? "MIC" : "", root.camApps.length ? "CAM" : "", root.screenApps.length ? "SCR" : ""]
+                                .filter(x => x).join(" ")
+                            color: Theme.c.bright
+                            font.bold: true
+                            action: () => Quickshell.execDetached(["notify-send", "-a", "saltator", "-t", "5000", "in use",
+                                [root.micApps.length ? "mic: " + root.micApps.join(", ") : "", root.camApps.length ? "camera: " + root.camApps.join(", ") : "",
+                                 root.screenApps.length ? "screen: " + root.screenApps.join(", ") : ""].filter(x => x).join("\n")])
+                        }
+                    }
+                    Component {
+                        id: cUpdates
+                        Label {
+                            raw: "UPD " + root.updates
+                            action: () => { if (!updRun.running) updRun.running = true; }
+                        }
+                    }
 
                     // tray: icons tinted to the palette; left click activates, right click opens the menu
                     Component {

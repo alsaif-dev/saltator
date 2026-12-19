@@ -435,6 +435,26 @@ PanelWindow {
             }
         }
 
+        // weather card: its city (empty = where your IP is) and °C / °F
+        Frame {
+            visible: tools.visible && ed.sel?.key === "weather"
+            x: tools.x
+            y: tools.y + tools.height + 4
+            Label { raw: "CITY" }
+            Loader {
+                active: parent.visible
+                sourceComponent: Field {
+                    width: 240
+                    placeholder: "empty: where your IP is"
+                    Component.onCompleted: text = ed.sel?.city ?? ""
+                    onTextChanged: if (ed.sel && text !== (ed.sel.city ?? "")) Theme.editDesk(ed.selected, { city: text })
+                    onEscaped: stage.forceActiveFocus()
+                    onAccepted: stage.forceActiveFocus()
+                }
+            }
+            Block { text: ed.sel?.units === "f" ? "°F" : "°C"; onClicked: Theme.editDesk(ed.selected, { units: ed.sel?.units === "f" ? "c" : "f" }) }
+        }
+
         // ---- add list for the open category, above the bottom bar
         Frame {
             id: addList

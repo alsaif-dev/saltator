@@ -28,7 +28,38 @@ Item {
     Loader {
         id: loader
         width: parent.width
-        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity, guestbook: cGuestbook })[dw.key] ?? null
+        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity, guestbook: cGuestbook, weather: cWeather })[dw.key] ?? null
+    }
+
+    // 9x9 pixel weather icons: # = fg (cloud, sun body), b = bright (rays, drops, flakes, bolt)
+    function weatherKind(desc) {
+        const t = String(desc).toLowerCase();
+        return /thunder|storm/.test(t) ? "thunder" : /snow|sleet|blizzard|ice|freezing/.test(t) ? "snow"
+            : /rain|drizzle|shower/.test(t) ? "rain" : /fog|mist|haze/.test(t) ? "fog"
+            : /partly/.test(t) ? "partly" : /cloud|overcast/.test(t) ? "cloud" : "sun";
+    }
+    component PixelIcon: Grid {
+        property string kind: "sun"
+        property int px: 4
+        readonly property var icons: ({
+            sun: ["....b....", ".b.....b.", "...###...", "..#####..", "b.#####.b", "..#####..", "...###...", ".b.....b.", "....b...."],
+            partly: ["....b..b.", ".....bbb.", "...##bbbb", "..####bb.", ".######b.", "#########", "#########", ".#######.", "........."],
+            cloud: [".........", ".........", "...###...", "..#####..", ".#######.", "#########", "#########", ".#######.", "........."],
+            rain: ["...###...", "..#####..", ".#######.", "#########", ".#######.", ".........", ".b..b..b.", "b..b..b..", "........."],
+            snow: ["...###...", "..#####..", ".#######.", "#########", ".#######.", ".........", "b...b...b", "..b...b..", "b...b...b"],
+            thunder: ["...###...", "..#####..", ".#######.", "#########", ".###b###.", "...bb....", "..bbbb...", "....bb...", "....b...."],
+            fog: [".........", "#######..", ".........", "..#######", ".........", "#######..", ".........", "..#######", "........."],
+        })
+        columns: 9
+        Repeater {
+            model: 81
+            Rectangle {
+                required property int index
+                readonly property string ch: (parent.icons[parent.kind] ?? parent.icons.sun)[Math.floor(index / 9)][index % 9]
+                width: parent.px; height: parent.px
+                color: ch === "#" ? Theme.c.fg : ch === "b" ? Theme.c.bright : "transparent"
+            }
+        }
     }
 
     // bordered card like the popups, with a spaced heading
@@ -600,6 +631,107 @@ Item {
         }
     }
     // ---- text: one line (wraps) of the user's own words, edited in the edit toolbar
+
+    // ---- weather: now + 3 days from wttr.in (inst.city, empty = where your IP is; inst.units c | f), every 30 min
+    Component {
+        id: cWeather
+        Card {
+            id: wc
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            readonly property string city: (dw.inst.city ?? "").trim()
+            readonly property bool fahr: dw.inst.units === "f"
+            property var data: null
+            property bool failed: false
+            readonly property var now: data ? data.current_condition[0] : null
+            readonly property string place: city || (data?.nearest_area?.[0]?.areaName?.[0]?.value ?? "")
+            title: "WEATHER" + (place ? "  ·  " + place.toUpperCase() : "")
+            clickable: true
+            onClicked: Qt.openUrlExternally("https://wttr.in/" + encodeURIComponent(city))
+            function deg(c, f) { return (fahr ? f : c) + "°"; }
+            onCityChanged: fetch.restart()
+            Process {
+                id: weatherProc
+                command: ["curl", "-s", "-m", "15", "https://wttr.in/" + encodeURIComponent(wc.city) + "?format=j1"]
+                stdout: StdioCollector {
+                    onStreamFinished: {
+                        try { wc.data = JSON.parse(text); wc.failed = false; } catch (e) { wc.failed = true; fetch.interval = 5 * 60000; }
+                    }
+                }
+            }
+            // a short wait after a city edit (each keystroke would fetch), then every 30 min (5 when it failed)
+            Timer {
+                id: fetch
+                interval: 1500
+                running: true
+                onTriggered: { if (!weatherProc.running) weatherProc.running = true; interval = 30 * 60000; restart(); }
+            }
+
+            GradText {
+                visible: !wc.now
+                raw: wc.failed ? "can't reach wttr.in" + (wc.city ? " (or it doesn't know " + wc.city + ")" : "") : "looking outside..."
+                width: parent.width
+                wrapMode: Text.WordWrap
+                font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
+            }
+            Row {
+                visible: !!wc.now
+                spacing: 14
+                PixelIcon { anchors.verticalCenter: parent.verticalCenter; kind: dw.weatherKind(wc.now?.weatherDesc?.[0]?.value ?? ""); px: 5 }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    GradText {
+                        raw: wc.now ? wc.deg(wc.now.temp_C, wc.now.temp_F) : ""
+                        tr: false
+                        font.family: Theme.font; font.pixelSize: 34; font.bold: true
+                        color: Theme.c.bright
+                    }
+                    GradText {
+                        raw: (wc.now?.weatherDesc?.[0]?.value ?? "").trim().toLowerCase()
+                        font.family: Theme.font; font.pixelSize: 13; color: Theme.c.fg
+                    }
+                }
+            }
+            GradText {
+                visible: !!wc.now
+                width: parent.width
+                elide: Text.ElideRight
+                raw: wc.now ? "feels " + wc.deg(wc.now.FeelsLikeC, wc.now.FeelsLikeF) + "  ·  wind "
+                    + (wc.fahr ? wc.now.windspeedMiles + " mph" : wc.now.windspeedKmph + " km/h") + "  ·  " + wc.now.humidity + "%" : ""
+                tr: false
+                font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
+            }
+            Row {
+                visible: !!wc.data
+                width: parent.width
+                Repeater {
+                    model: wc.data ? wc.data.weather.slice(0, 3) : []
+                    Column {
+                        required property var modelData
+                        required property int index
+                        width: parent.width / 3
+                        spacing: 4
+                        GradText {
+                            raw: index === 0 ? "TODAY" : Theme.fmt(new Date(modelData.date + "T12:00:00"), "ddd").toUpperCase()
+                            font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 1; color: Theme.c.mid
+                        }
+                        Row {
+                            spacing: 6
+                            PixelIcon { anchors.verticalCenter: parent.verticalCenter; kind: dw.weatherKind(modelData.hourly?.[4]?.weatherDesc?.[0]?.value ?? ""); px: 2 }
+                            GradText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                raw: wc.deg(modelData.maxtempC, modelData.maxtempF) + " " + wc.deg(modelData.mintempC, modelData.mintempF)
+                                tr: false
+                                font.family: Theme.font; font.pixelSize: 13; color: Theme.c.fg
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // ---- guestbook: a sticky note anyone at the desk can scribble on (left-drag), kept as a png per card
     Component {

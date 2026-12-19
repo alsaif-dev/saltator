@@ -29,7 +29,7 @@ Singleton {
         bar_layout: {
             left: ["workspaces", "media"],
             center: ["date", "clock"],
-            right: ["tray", "notifs", "vol", "net", "bt"],
+            right: ["privacy", "updates", "tray", "notifs", "vol", "net", "bt"],
         },
         dnd: false,             // notification popups muted (critical still shows)
         dnd_mute: true,         // DND also mutes messaging apps' sounds (not during calls)
@@ -114,6 +114,8 @@ Singleton {
         { key: "launcher", name: "Apps", desc: "button that opens the launcher" },
         { key: "lock", name: "Lock", desc: "button that locks the screen" },
         { key: "mood", name: "Mood", desc: "a little face that reacts to CPU, RAM and heat" },
+        { key: "privacy", name: "Privacy", desc: "MIC / CAM / SCR while an app uses them; click for which" },
+        { key: "updates", name: "Updates", desc: "pending package updates, click to update in foot" },
     ]
     readonly property var deskWidgets: [
         // cat = edit toolbar group, w = default width, h = default height for cards that stretch (else from content)
@@ -126,6 +128,7 @@ Singleton {
         { key: "cava", cat: "media", w: 300, h: 162, name: "Bare visualizer", desc: "just the bars, no card behind them", preset: { frame: false } },
         { key: "stats", cat: "system", w: 300, name: "System", desc: "cpu ram temp disk meters" },
         { key: "batteries", cat: "system", w: 300, name: "Batteries", desc: "every device with a battery" },
+        { key: "weather", cat: "time", w: 300, name: "Weather", desc: "now + 3 days from wttr.in, set a city in the edit bar" },
         { key: "guestbook", cat: "time", w: 300, h: 200, name: "Guestbook", desc: "a sticky note anyone can scribble on" },
         { key: "activity", cat: "system", w: 580, minW: 580, minH: 200, name: "Activity", desc: "pfp + a year of PC time or github" },
     ]
@@ -577,6 +580,31 @@ Singleton {
         return true;
     }
 
+    // trophies: bronze (most), gold (long grinds, the right moment), diamond (the longest grinds + every secret);
+    // locked ones show a silhouette. trophytint.py draws them in the palette as ~/.cache/saltator/trophies/<tier>-<colors>.png
+    readonly property var goldAch: ["uptime", "settings", "corner", "newyear", "glitch_max", "666", "corner10", "allpranks", "savers",
+        "poke", "themes", "launch100", "shot50", "notifs500", "uptime1", "hot", "friday13", "birthday", "midnight", "owl", "early"]
+    readonly property var diamondAch: ["all", "uptime30", "themes50", "launch1000"]
+    function achTier(id) {
+        const a = achievementList.find(x => x.id === id);
+        return a && a.secret || diamondAch.includes(id) ? "diamond" : goldAch.includes(id) ? "gold" : "bronze";
+    }
+    // from the file's colors, not party mode's spinning ones (a new file every quarter second otherwise)
+    readonly property string trophyKey: [cFile.outer, cFile.fg, cFile.bright, cFile.dim].map(x => String(x).replace("#", "").toLowerCase()).join("")
+    readonly property string trophyDir: home + "/.cache/saltator/trophies"
+    readonly property var trophyArgs: [home + "/.config/saltator/trophytint.py", Qt.resolvedUrl("trophy-gold.png").toString().replace("file://", "").replace(/\/[^/]*$/, ""),
+        trophyDir, cFile.outer, cFile.fg, cFile.bright, cFile.dim]
+    function achIcon(id, got) { return trophyDir + "/" + (got ? achTier(id) : "locked") + "-" + trophyKey + ".png"; }
+    // bumped once the files for this palette exist, so the achievements page reloads its images
+    property int trophyGen: 0
+    Process {
+        id: trophyProc
+        command: ["python3", "-I"].concat(theme.trophyArgs)
+        onExited: theme.trophyGen++
+    }
+    onTrophyKeyChanged: trophyTimer.restart()
+    Timer { id: trophyTimer; interval: 500; running: true; onTriggered: if (!trophyProc.running) trophyProc.running = true; else restart() }
+
     // achievements: ~/.local/state/saltator/achievements.json { got: {id: ms}, count: {name: n} };
     // a new one pops up as a notification
     readonly property var achievementList: [
@@ -673,11 +701,9 @@ Singleton {
         ach = { got: Object.assign({}, ach.got, { [id]: Date.now() }), count: ach.count };
         achFile.setText(JSON.stringify(ach, null, 1) + "\n");
         if (id !== "all" && achievementList.every(x => x.id === "all" || x.secret || ach.got[x.id])) Qt.callLater(() => achieve("all"));
-        // trophy-base.png's greys take the current palette (trophytint.py), then the toast shows it
-        const icon = home + "/.cache/saltator/trophy-" + Date.now() + ".png";  // new name each time: Qt caches images by path
-        Quickshell.execDetached(["sh", "-c", 'python3 -I "$1" "$2" "$3" "$4" "$5" "$6"; exec notify-send -a saltator -h "string:image-path:$3" "$7" "$8"', "sh",
-            home + "/.config/saltator/trophytint.py", Qt.resolvedUrl("trophy-base.png").toString().replace("file://", ""), icon,
-            c.outer, c.fg, c.bright, tr("Achievement unlocked") + ": " + tr(a.name), tr(a.desc)]);
+        // the tier's trophy in this palette (made first if the palette is new), then the toast shows it
+        Quickshell.execDetached(["sh", "-c", 'python3 -I "$@" >/dev/null 2>&1; shift 7; exec notify-send -a saltator -h "string:image-path:$1" "$2" "$3"', "sh",
+            ...trophyArgs, achIcon(id, true), tr("Achievement unlocked") + ": " + tr(a.name), tr(a.desc)]);
     }
     // counts toward an achievement (settings opens); reaching goal -> achieve(id)
     function bump(name, by, goal, id) {

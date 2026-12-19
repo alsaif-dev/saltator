@@ -21,14 +21,17 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 ## What's in it
 
 - **Bar**: workspaces, media, date, clock, tray, notifications, system stats, volume, network,
-  bluetooth. Strip, islands or pills; top, bottom or either side; drag widgets around in settings.
+  bluetooth, pending updates (click to update in foot) and privacy markers (MIC / CAM / SCR while an
+  app uses the mic, camera or shares the screen). Strip, islands or pills; top, bottom or either side;
+  drag widgets around in settings.
 - **Control panel** (`Super+S`): sound, screen brightness (DDC/CI), night light, Wi-Fi,
   Bluetooth, tools, power.
-- **Launcher** (`Super+R`): apps with categories, calculator (`=`), commands (`>`), clipboard (`/`).
+- **Launcher** (`Super+R`): apps with categories, calculator (`=`), commands (`>`), clipboard (`/`),
+  emoji and kaomoji (`!`), color picker or a hex code to copy (`#`).
 - **Wallpaper picker** (`Super+Shift+W`): 19 palettes or colors from the picture, duotone or original,
   animated wallpapers through mpvpaper.
 - **Desktop widgets**: clock, calendar with tasks and holidays, system meters, now playing, synced
-  lyrics, visualizer, activity grid. Free placement: right-click the desktop → edit widgets.
+  lyrics, visualizer, activity grid, weather (now + 3 days from wttr.in, any city). Free placement: right-click the desktop → edit widgets.
 - **Date popup**: click the date / clock in the bar for a year of activity as a contribution grid, either
   your PC time or any GitHub user's graph, with your picture.
 - **Lock screen**, idle lock and screen-off, lock on suspend. All done in Quickshell (no hypridle /
@@ -56,7 +59,8 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
   too: `saltator flip`), an "Activate Linux" watermark, desktop snow, rain with puddles and lightning (or
   only when wttr.in says so), seasons (petals, fireflies, leaves, Halloween bats, New Year fireworks), a
   bouncing logo, a cursor trail, a guestbook card, screensavers (pipes, stars, matrix), fake kernel panic /
-  blue screen / endless update (`saltator panic`), achievements, and secrets (screen filters, launcher magic words, hidden achievements) for whoever finds them.
+  blue screen / endless update (`saltator panic`), achievements (bronze, gold and diamond pixel trophies in
+  your colors), and secrets (screen filters, launcher magic words, hidden achievements) for whoever finds them.
 - **Login screen**: an SDDM theme that follows your wallpaper and colors.
 - **Cursor**: [Catppuccin](https://github.com/catppuccin/cursors)'s Frappé cursors; every theme change
   picks the one nearest your colors.
