@@ -24,6 +24,7 @@ EXACT = {
     "no": "нет",
     "both": "оба",
     "all": "все",
+    "all": "все",
     "coast": "побережье",
     "sea": "море",
     # choices
@@ -46,8 +47,15 @@ EXACT = {
     # option descriptions (lines joined with \n; the Russian is wrapped by hand)
     "Everything saltator runs on, for the choices on the left.\nMissing ones are installed with pacman; AUR ones with yay or paru.":
         "Всё, на чём работает saltator, под выбор слева.\nНедостающее ставится через pacman, из AUR — через yay или paru.",
-    "The window manager saltator sits on.\nUmbriel is the main target; Hyprland (0.57+, Lua config) works too.":
-        "Оконный менеджер, на котором живёт saltator.\nГлавный — Umbriel; Hyprland (0.57+, Lua-конфиг) тоже работает.",
+    "The window manager saltator sits on. Umbriel is the main target;\nHyprland (0.57+, Lua config), niri and sway work too.":
+        "Оконный менеджер, на котором живёт saltator. Главный — Umbriel;\nHyprland (0.57+, Lua-конфиг), niri и sway тоже работают.",
+    "your monitors / rules: ~/.config/umbriel/saltator-local.toml": "ваши мониторы / правила: ~/.config/umbriel/saltator-local.toml",
+    "your settings and keybinds from before the uninstall are back": "ваши настройки и клавиши вернулись",
+    "your settings, keybinds, achievements and wallpaper from before the uninstall are back":
+        "ваши настройки, клавиши, достижения и обои вернулись",
+    "your settings, keybinds, achievements and wallpaper: ~/.local/share/saltator (installing again puts them back)":
+        "ваши настройки, клавиши, достижения и обои: ~/.local/share/saltator (повторная установка их вернёт)",
+    "Hyprland: kept your monitors.lua": "Hyprland: ваш monitors.lua оставлен",
     "Use saltator's compositor config, or leave yours alone.\nYours is saved first and comes back on uninstall.":
         "Взять конфиг композитора от saltator или не трогать ваш.\nВаш сначала сохраняется и вернётся при удалении.",
     "An SDDM theme that follows your wallpaper and colors.\nNeeds sudo once; it updates itself after that.":
@@ -170,8 +178,14 @@ PATTERNS = [
      r"from source \(Umbriel ~5 min into /usr/local, Rust tools into ~/\.local\)\.$",
      "Всё, на чём работает saltator, под выбор слева.\nНедостающее ставится через \\1; чего нет в репозиториях (*), собирается\n"
      "из исходников (Umbriel ~5 мин в /usr/local, Rust-утилиты в ~/.local)."),
-    (r"^The window manager saltator sits on\.\nOn (\S+) only Umbriel: Hyprland isn't in its official repos\.$",
-     "Оконный менеджер, на котором живёт saltator.\nНа \\1 только Umbriel: Hyprland нет в официальных репозиториях."),
+    (r"^The window manager saltator sits on\. Umbriel is the main target;\nniri and sway work too\. No Hyprland: it isn't in (\S+)'s official repos\.$",
+     "Оконный менеджер, на котором живёт saltator. Главный — Umbriel;\nniri и sway тоже работают. Hyprland нет: его нет в официальных репозиториях \\1."),
+    (r"^kept your autostart: (.+)$", r"автозапуск оставлен: \1"),
+    (r"^(niri|sway): your monitors moved to (.+)$", r"\1: ваши мониторы перенесены в \2"),
+    (r"^(niri|sway): your (.+) is back$", r"\1: ваш \2 вернулся"),
+    (r"^your (niri|sway) config: (.+)$", r"ваш конфиг \1: \2"),
+    (r"^(niri|sway): kept your (\S+); saltator's is (\S+) \(autostart `saltator session`\)$",
+     r"\1: ваш \2 оставлен; конфиг saltator — \3 (автозапуск `saltator session`)"),
     (r"^backup: (.+)$", r"бэкап: \1"),
     (r"^building from the AUR with (\S+): (.+)$", r"собираю из AUR через \1: \2"),
     (r"^no AUR helper \(yay / paru\) found; install these yourself: (.+)$", r"нет помощника AUR (yay / paru); поставьте сами: \1"),

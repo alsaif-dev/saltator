@@ -1245,9 +1245,11 @@ FloatingWindow {
 
                         Hint {
                             visible: !app.query && !!app.kb && app.kb.compositor !== "umbriel"
-                            raw: app.kb?.compositor === "hyprland"
-                                ? "on Hyprland the keys live in ~/.config/hypr/config/keybinds.lua; this page edits Umbriel's config."
-                                : "no Umbriel config (~/.config/umbriel/config.toml) to edit."
+                            raw: ({
+                                hyprland: "on Hyprland the keys live in ~/.config/hypr/config/keybinds.lua; this page edits Umbriel's config.",
+                                niri: "on niri the keys live in ~/.config/niri/config.kdl (binds); this page edits Umbriel's config.",
+                                sway: "on sway the keys live in ~/.config/sway/config (bindsym); this page edits Umbriel's config.",
+                            })[app.kb?.compositor] ?? "no Umbriel config (~/.config/umbriel/config.toml) to edit."
                             color: Theme.c.bright
                         }
                         Hint {
@@ -1339,7 +1341,10 @@ FloatingWindow {
 
                         Hint {
                             visible: !app.query && !!app.kb && app.kb.compositor !== "umbriel"
-                            raw: "these edit Umbriel's config; on Hyprland set them in ~/.config/hypr/config/settings.lua (input)."
+                            raw: ({
+                                niri: "these edit Umbriel's config; on niri set them in ~/.config/niri/saltator-local.kdl (input).",
+                                sway: "these edit Umbriel's config; on sway set them in ~/.config/sway/saltator-local (input).",
+                            })[app.kb?.compositor] ?? "these edit Umbriel's config; on Hyprland set them in ~/.config/hypr/config/settings.lua (input)."
                             color: Theme.c.bright
                         }
                         Heading { raw: "MOUSE" }

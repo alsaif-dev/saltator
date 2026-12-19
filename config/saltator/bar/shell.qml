@@ -144,12 +144,16 @@ ShellRoot {
         Theme.osd("volume", Math.round(sink.audio.volume * 100), sink.audio.muted);
     }
 
+    function feed(kind) {
+        return ({ hyprland: ["saltator-hypr", kind], niri: ["saltator-wm", kind], sway: ["saltator-wm", kind] })[Theme.compositor]
+            ?? ["umbriel", "subscribe", kind];
+    }
     // umbriel pushes a full workspace snapshot on every change
     Process {
         id: wsProc
         running: true
-        // Hyprland: saltator-hypr turns its event socket into the same snapshots
-        command: root.hypr ? ["saltator-hypr", "workspaces"] : ["umbriel", "subscribe", "workspaces"]
+        // Hyprland: saltator-hypr turns its event socket into the same snapshots; niri / sway: saltator-wm
+        command: root.feed("workspaces")
         stdout: SplitParser {
             onRead: line => {
                 try { root.workspaces = JSON.parse(line).data; } catch (e) {}
@@ -163,7 +167,7 @@ ShellRoot {
     Process {
         id: submapProc
         running: true
-        command: root.hypr ? ["saltator-hypr", "submap"] : ["umbriel", "subscribe", "submap"]
+        command: root.feed("submap")
         stdout: SplitParser {
             onRead: line => {
                 try { root.gameMode = JSON.parse(line).data === "game"; } catch (e) {}

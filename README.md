@@ -6,7 +6,7 @@
 
 **a two-tone desktop for Wayland**
 
-built on [Quickshell](https://quickshell.org), for [Umbriel](https://github.com/noctalia-dev/umbriel) or [Hyprland](https://hyprland.org)
+built on [Quickshell](https://quickshell.org), for [Umbriel](https://github.com/noctalia-dev/umbriel), [Hyprland](https://hyprland.org), [niri](https://github.com/YaLTeR/niri) or [sway](https://swaywm.org)
 
 **[ignatiliya1.github.io/saltator](https://ignatiliya1.github.io/saltator/)**
 
@@ -90,14 +90,16 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 | **CachyOS** | supported, what saltator is made on |
 | **EndeavourOS, Garuda, ArcoLinux** | should work: same packages as Arch (untested) |
 | **Manjaro** | maybe: its repos lag behind Arch, so Hyprland may be older than 0.57 or Quickshell too old |
-| **Void Linux** (glibc) | new, being tested. Umbriel only: packages from xbps, Umbriel built from source (Hyprland isn't in Void's repos) |
-| **Fedora** (45+) | new, tested in a VM. Umbriel only: packages from dnf; Umbriel, awww, satty, spotify-player, wl-gammarelay-rs and mpvpaper built from source (first install ~25 min) |
+| **Void Linux** (glibc) | new, being tested. Umbriel, niri or sway: packages from xbps, Umbriel built from source (Hyprland isn't in Void's repos) |
+| **Fedora** (45+) | new, tested in a VM. Umbriel, niri or sway (no Hyprland): packages from dnf; Umbriel, awww, satty, spotify-player, wl-gammarelay-rs and mpvpaper built from source (first install ~25 min) |
 | **Debian, Ubuntu, Mint, openSUSE** | not yet: the installer needs `pacman`, `xbps` or `dnf` |
 | **NixOS** | no |
 
 You also need:
 
-- **Wayland** with [Umbriel](https://github.com/noctalia-dev/umbriel) or **Hyprland 0.57+** (the Lua config)
+- **Wayland** with [Umbriel](https://github.com/noctalia-dev/umbriel), **Hyprland 0.57+** (the Lua config), [niri](https://github.com/YaLTeR/niri) or [sway](https://swaywm.org).
+  Umbriel is the main one: only there can settings rebind keys, and only there do the screen effects (upside down, filters) turn apps too.
+  niri has no game mode, since it has no key modes
 - **logind**: lock on suspend, reboot / power off. systemd on Arch and Fedora, elogind on Void (the installer enables it)
 - on Arch, **an AUR helper** (`yay` or `paru`) for Umbriel, which isn't in the official repos
 
@@ -140,7 +142,7 @@ and the last one, **go**, shows the whole plan before anything runs:
 | step | |
 |---|---|
 | packages | what saltator needs for your choices, what's missing, what comes from the AUR |
-| compositor | Umbriel, Hyprland or both |
+| compositor | Umbriel, Hyprland, niri, sway or all of them |
 | config | saltator's compositor config (yours is saved first) or keep yours |
 | login | the SDDM theme |
 | wallpapers | 6 generated pictures and/or 16 public-domain classics, see below |
@@ -151,9 +153,11 @@ and the last one, **go**, shows the whole plan before anything runs:
 
 AUR packages (Umbriel, a few extras) need `yay` or `paru`. Before it changes anything, the
 installer makes a backup in `~/.local/share/saltator/backups/`. **Uninstall** puts your old
-configs back. Without the TUI: `./install.sh --install` or `./install.sh --uninstall`.
+configs back and keeps what's yours (settings, keybinds, achievements, wallpaper, monitors) in
+`~/.local/share/saltator`, so installing again later picks up where you left off. Without the TUI:
+`./install.sh --install` or `./install.sh --uninstall`.
 
-Then log in to Umbriel or Hyprland. saltator starts with it.
+Then log in to the compositor you picked. saltator starts with it.
 
 ## Wallpapers
 
@@ -173,7 +177,7 @@ straight in `~/Pictures/Wallpapers` (where the picker looks), named `saltator-*`
 
 ## Keys
 
-`Super` is the main key. These are the Umbriel binds; Hyprland has the same ones.
+`Super` is the main key. These are the Umbriel binds; Hyprland, niri and sway have the same ones.
 
 | keys | |
 |---|---|
@@ -227,12 +231,14 @@ saltator on | off                                  switch to saltator / back to 
 | `~/.local/bin/saltator` | the command |
 | `~/.config/umbriel/config.saltator.toml` | Umbriel config |
 | `~/.config/hypr/` | Hyprland config (Lua, Hyprland 0.57+) |
+| `~/.config/niri/config.kdl`, `~/.config/sway/config` | niri and sway configs |
+| `~/.config/<compositor>/saltator-local.*` | yours: monitors, input, rules. Updates never touch it |
 | `~/.local/state/saltator/` | current wallpaper, palette, agenda |
 
 ## Credits
 
 [Quickshell](https://quickshell.org) · [Umbriel](https://github.com/noctalia-dev/umbriel) ·
-[Hyprland](https://hyprland.org) · [Cozette](https://github.com/the-moonwitch/Cozette) ·
+[Hyprland](https://hyprland.org) · [niri](https://github.com/YaLTeR/niri) · [sway](https://swaywm.org) · [Cozette](https://github.com/the-moonwitch/Cozette) ·
 [awww](https://github.com/LGFae/awww) · [Catppuccin cursors](https://github.com/catppuccin/cursors) · [matugen](https://github.com/InioX/matugen) ·
 [lrclib](https://lrclib.net) for lyrics. Battery protocols from
 [mchose-linux](https://github.com/alexfrih/mchose-linux), [mchosectl](https://github.com/emanoelqueiroz/mchosectl)

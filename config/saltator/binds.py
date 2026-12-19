@@ -268,6 +268,10 @@ def each(fn):
 def cmd_list():
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return {"compositor": "hyprland"}
+    if os.environ.get("NIRI_SOCKET"):
+        return {"compositor": "niri"}
+    if os.environ.get("SWAYSOCK"):
+        return {"compositor": "sway"}
     if not os.path.exists(FILES[0]):
         return {"compositor": "none"}
     lines = read(FILES[0])

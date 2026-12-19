@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# saltator — duotone tiling rice for Umbriel and Hyprland
+# saltator — duotone tiling rice for Umbriel, Hyprland, niri and sway
 #
 #   saltator on [wallpaper] [--hue H]   switch to saltator (your old compositor config is kept)
 #   saltator off                        stop saltator, put your old compositor config back
@@ -53,20 +53,42 @@ BARQML=$SALTATOR/bar/shell.qml
 
 log() { printf 'saltator: %s\n' "$*" >&2; }
 
-# ---- compositor glue: Umbriel or Hyprland (Lua config, ~/.config/hypr; ws/submap feed = saltator-hypr)
+# ---- compositor glue: Umbriel, Hyprland (Lua config, ~/.config/hypr; ws/submap feed = saltator-hypr),
+# niri or sway (ws/submap feed = saltator-wm)
 is_hypr() { [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && pgrep -x Hyprland >/dev/null; }
+is_niri() { [[ -n ${NIRI_SOCKET:-} ]]; }
+is_sway() { [[ -n ${SWAYSOCK:-} ]] && [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; }
+is_umbriel() { ! is_hypr && ! is_niri && ! is_sway && command -v umbriel >/dev/null; }
 hyprd() { hyprctl dispatch "$1" >/dev/null; }
-comp_dpms() { if is_hypr; then hyprd "hl.dsp.dpms({action = \"$1\"})"; else umbriel msg "dpms-$1"; fi; }
-comp_submap() { if is_hypr; then hyprctl submap 2>/dev/null | sed 's/^default$//'; else umbriel submap 2>/dev/null; fi; }
-comp_set_submap() { if is_hypr; then hyprd "hl.dsp.submap(\"$1\")"; else umbriel msg submap "$1"; fi; }
-in_game() { if is_hypr; then [[ $(comp_submap) == game ]]; else [[ -f $UMB/game-mode.toml ]]; fi; }
+comp_dpms() {
+    if is_hypr; then hyprd "hl.dsp.dpms({action = \"$1\"})"
+    elif is_niri; then niri msg action "power-$1-monitors"
+    elif is_sway; then swaymsg output '*' power "$1" >/dev/null
+    else umbriel msg "dpms-$1"; fi
+}
+comp_submap() {
+    if is_hypr; then hyprctl submap 2>/dev/null | sed 's/^default$//'
+    elif is_niri; then :
+    elif is_sway; then swaymsg -r -t get_binding_state 2>/dev/null | jq -r '.name' | sed 's/^default$//'
+    else umbriel submap 2>/dev/null; fi
+}
+comp_set_submap() {
+    if is_hypr; then hyprd "hl.dsp.submap(\"$1\")"
+    elif is_sway; then swaymsg mode "$([[ $1 == reset ]] && echo default || echo "$1")" >/dev/null
+    else umbriel msg submap "$1"; fi
+}
+in_game() {
+    if is_hypr || is_sway; then [[ $(comp_submap) == game ]]
+    elif is_niri; then false
+    else [[ -f $UMB/game-mode.toml ]]; fi
+}
 detach() { setsid -f "$@" >/dev/null 2>&1 </dev/null; }
 
 # apps hidden in the tray (Yapfast...) open their window when the tray (the bar) goes away and comes back.
 # Close any window that shows up in the next few seconds from an app that was already running without
 # one: close-to-tray apps just go back to the tray. Umbriel only
 tray_keep_hidden() {
-    command -v umbriel >/dev/null && [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || return 0
+    is_umbriel || return 0
     local before
     before=$(umbriel windows --json 2>/dev/null | jq -c '{ids: [.[].id], pids: [.[].pid]}') || return 0
     (
@@ -354,7 +376,7 @@ case ${1:-} in
         command -v serpantinumd >/dev/null && { serpantinumd stop >/dev/null 2>&1 || true; }
         if [[ -d $UMB ]]; then
             # keep whatever Umbriel config was there before saltator
-            [[ -f $UMB/config.toml && ! -f $UMB/config.pre-saltator.toml ]] && ! cmp -s "$UMB/config.toml" "$UMB/config.saltator.toml" &&
+            [[ -f $UMB/config.toml && ! -f $UMB/config.pre-saltator.toml ]] && ! grep -q '"saltator session"' "$UMB/config.toml" &&
                 cp "$UMB/config.toml" "$UMB/config.pre-saltator.toml"
             cp "$UMB/config.saltator.toml" "$UMB/config.toml"
         fi
@@ -477,7 +499,7 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
     flip|roll)
         # flip: every screen upside down (apps too) for ${2:-30}s and back; roll: one full turn.
         # Umbriel screen effects from saltator-fun.toml, stepped frame by frame (saltator_r00..r47, 7.5° each)
-        command -v umbriel >/dev/null && [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || exit 1
+        is_umbriel || { log "screen effects are Umbriel only"; exit 1; }
         outs=$(umbriel outputs --json | jq -r '.[] | select(.enabled != false) | .name')
         # spin <from°> <to°> <seconds>: eased in and out, about 30 frames a second
         spin() {
@@ -501,7 +523,7 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
     fx|mirror)
         # secret screen effects (settings > Fun > secret): fx crt|drunk|film|pixel|off (no name: the saved one),
         # mirror [seconds]; flip / roll / mirror put the saved filter back afterwards
-        command -v umbriel >/dev/null && [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || exit 1
+        is_umbriel || { log "screen effects are Umbriel only"; exit 1; }
         outs=$(umbriel outputs --json | jq -r '.[] | select(.enabled != false) | .name')
         set_all() { for o in $outs; do umbriel msg effect-screen-set "$1" --output "$o" >/dev/null; done; }
         reset_all() { for o in $outs; do umbriel msg effect-screen-reset "$o" >/dev/null; done; }
@@ -529,6 +551,7 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
     barmenu) quickshell ipc -p "$BARQML" call saltator barMenu "${2:-}" ;;
     activity) quickshell ipc -p "$BARQML" call saltator activity "${2:-}" ;;
     game)
+        is_niri && { notify-send -a saltator "game mode" "niri has no key modes: Mod+Shift+Escape lets a game that asks have every key"; exit 1; }
         cur=$(comp_submap || true)
         want=${2:-toggle}
         [[ $want == toggle ]] && { [[ $cur == game ]] && want=off || want=on; }
@@ -538,13 +561,24 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
             *) echo "saltator game [on|off]"; exit 1 ;;
         esac ;;
     dpms) comp_dpms "${2:-on}" ;;
-    quit) if is_hypr; then hyprd 'hl.dsp.exit()'; else umbriel msg session-quit; fi ;;
+    quit)
+        if is_hypr; then hyprd 'hl.dsp.exit()'
+        elif is_niri; then niri msg action quit --skip-confirmation
+        elif is_sway; then swaymsg exit
+        else umbriel msg session-quit; fi ;;
     ws)
         # bar click: workspace <index 1..10> on <output>
         if is_hypr; then
             # monitor N owns workspaces N*10+1 .. N*10+10 (saltator-hypr)
             b=$(hyprctl monitors -j | jq --arg o "${3:-}" '(map(select(.name == $o))[0].id // 0) * 10')
             hyprd "hl.dsp.focus({workspace = $((b + ${2:-1}))})"
+        elif is_niri; then
+            [[ -n ${3:-} ]] && niri msg action focus-monitor "$3"
+            niri msg action focus-workspace "${2:-1}"
+        elif is_sway; then
+            # global numbers: the workspace goes to (or stays on) its monitor
+            if [[ -n ${3:-} ]]; then swaymsg "focus output $3; workspace number ${2:-1}" >/dev/null
+            else swaymsg "workspace number ${2:-1}" >/dev/null; fi
         else
             # newer Umbriel takes a name or --index N; older ones only the index
             umbriel msg workspace-switch --index "${2:-1}" ${3:+--output "$3"} 2>/dev/null ||

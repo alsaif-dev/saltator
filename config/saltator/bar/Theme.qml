@@ -506,12 +506,16 @@ Singleton {
         }
     }
 
+    // the compositor saltator runs on: umbriel | hyprland | niri | sway
+    readonly property string compositor: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? "hyprland"
+        : Quickshell.env("NIRI_SOCKET") ? "niri" : Quickshell.env("SWAYSOCK") ? "sway" : "umbriel"
+
     // upside down (fun_flip): once a day at a random time every screen turns over for 30 s; flip() to try.
-    // Umbriel: `saltator flip` (a screen effect, so apps turn too); Hyprland: only the bar + desktop turn
+    // Umbriel: `saltator flip` (a screen effect, so apps turn too); elsewhere only the bar + desktop turn
     property bool flipped: false
     function flip() {
         achieve("flip");
-        if (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) { flipped = true; flipBack.restart(); }
+        if (compositor !== "umbriel") { flipped = true; flipBack.restart(); }
         else Quickshell.execDetached(["saltator", "flip"]);
     }
     Timer { id: flipBack; interval: 30000; onTriggered: theme.flipped = false }
@@ -553,7 +557,7 @@ Singleton {
         interval: 400
         running: true
         onTriggered: {
-            if (theme.filterWanted === theme.filterApplied || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) return;
+            if (theme.filterWanted === theme.filterApplied || theme.compositor !== "umbriel") return;
             // a fresh start with nothing to undo: leave the compositor alone
             if (theme.filterApplied === "" && theme.filterWanted === "off") { theme.filterApplied = "off"; return; }
             theme.filterApplied = theme.filterWanted;

@@ -219,7 +219,10 @@ PACKAGES = [
     ("noto-fonts-emoji", "core", "emoji"),
     ("umbriel-git", "umbriel", "Umbriel compositor"),
     ("hyprland", "hyprland", "Hyprland compositor"),
-    ("polkit-gnome", "hyprland", "password prompts for apps"),
+    ("niri", "niri", "niri compositor"),
+    ("xwayland-satellite", "niri", "X11 apps and games on niri"),
+    ("sway", "sway", "sway compositor"),
+    ("polkit-gnome", "polkit", "password prompts for apps"),
     ("cava", "extras", "audio visualizer"),
     ("mpvpaper", "extras", "animated wallpapers"),
     ("wf-recorder", "extras", "screen recording"),
@@ -305,6 +308,9 @@ NAMES = {"void": VOID_NAMES, "fedora": FEDORA_NAMES}
 SESSION = {"void": VOID_SESSION, "fedora": FEDORA_SESSION}
 BUILD_DEPS = {"void": VOID_BUILD, "fedora": FEDORA_BUILD}
 NATIVE = DISTRO in ("void", "fedora")   # no AUR: what the repos lack is built / downloaded by us
+COMPOSITORS = ["umbriel", "hyprland", "niri", "sway"]
+COMP_EXE = {"umbriel": "umbriel", "hyprland": "Hyprland", "niri": "niri", "sway": "sway"}
+COMP_NAME = {"umbriel": "Umbriel", "hyprland": "Hyprland", "niri": "niri", "sway": "sway"}
 
 
 def pkg_name(p):
@@ -424,11 +430,13 @@ class App:
         self.url = repo_url()
         self.ver, self.hash = version()
         self.refresh()
-        has_umb = shutil.which("umbriel") is not None
-        has_hypr = shutil.which("Hyprland") is not None
-        comp = 2 if has_umb and has_hypr else 1 if has_hypr else 0
-        if NATIVE:
-            comp = 0
+        comps = COMPOSITORS if not NATIVE else [c for c in COMPOSITORS if c != "hyprland"]
+        found = [c for c in comps if shutil.which(COMP_EXE[c])]
+        # the ones saltator already sits on (Umbriel first); "all" only if that's every one you have, so an
+        # update never swaps out a niri / sway / Hyprland config you didn't give saltator
+        ours = [c for c in found if c == "umbriel" or saltator_configured(c)]
+        comp = (comps + ["all"]).index("all" if len(ours) > 1 and ours == found
+                                       else ours[0] if ours else found[0] if found else "umbriel")
         sddm_on = os.path.exists("/usr/lib/systemd/system/sddm.service") or shutil.which("sddm") is not None
         self.opts = [
             Opt("packages", "packages", [], desc=(
@@ -437,11 +445,11 @@ class App:
                 "Everything saltator runs on, for the choices on the left.",
                 f"Missing ones are installed with {PM[DISTRO]['name']}; what the repos lack (*) is built",
                 "from source (Umbriel ~5 min into /usr/local, Rust tools into ~/.local).")),
-            Opt("compositor", "compositor", ["umbriel", "hyprland", "both"] if not NATIVE else ["umbriel"], comp,
-                desc=("The window manager saltator sits on.",
-                      "Umbriel is the main target; Hyprland (0.57+, Lua config) works too.") if not NATIVE else (
-                      "The window manager saltator sits on.",
-                      f"On {DISTRO.capitalize()} only Umbriel: Hyprland isn't in its official repos.")),
+            Opt("compositor", "compositor", comps + ["all"], comp,
+                desc=("The window manager saltator sits on. Umbriel is the main target;",
+                      "Hyprland (0.57+, Lua config), niri and sway work too.") if not NATIVE else (
+                      "The window manager saltator sits on. Umbriel is the main target;",
+                      f"niri and sway work too. No Hyprland: it isn't in {DISTRO.capitalize()}'s official repos.")),
             Opt("config", "config", ["saltator's", "keep mine"], 0, desc=(
                 "Use saltator's compositor config, or leave yours alone.",
                 "Yours is saved first and comes back on uninstall.")),
@@ -487,13 +495,16 @@ class App:
     def on(self, key):
         return self.opt(key).value == 0
 
+    def comps(self):
+        """the compositors chosen: a list out of COMPOSITORS"""
+        o = self.opt("compositor")
+        c = o.choices[o.value]
+        return o.choices[:-1] if c == "all" else [c]
+
     def wanted(self):
-        comp = self.opt("compositor").value
-        groups = {"core"}
-        if comp in (0, 2):
-            groups.add("umbriel")
-        if comp in (1, 2):
-            groups.add("hyprland")
+        groups = {"core"} | set(self.comps())
+        if groups & {"hyprland", "niri", "sway"}:
+            groups.add("polkit")
         if self.on("extras"):
             groups.add("extras")
         if self.opt("terminal").value in (0, 1):
@@ -573,7 +584,7 @@ class App:
         else:
             out += [fg(BRIGHT) + BOLD + spaced(T("READY")) + R, ""]
             plan = [("packages", f"{len(self.wanted())} needed, {len(self.missing())} to install"),
-                    ("compositor", self.opt("compositor").choices[self.opt("compositor").value]
+                    ("compositor", ", ".join(self.comps())
                      + ("" if self.on("config") else ", your config kept")),
                     ("login", "saltator theme" if self.on("sddm") else "unchanged"),
                     ("wallpapers", ["6 generated + 16 classics + 3 coast", "6 generated", "16 classics", "3 coast photos", "none"][self.opt("walls").value]),
@@ -727,7 +738,8 @@ def sh(cmd, check=False, **kw):
 
 
 def backup(tag):
-    paths = [f"{CONF}/saltator", f"{BIN}/saltator", f"{BIN}/saltator-hypr", f"{CONF}/umbriel", f"{CONF}/hypr"]
+    paths = [f"{CONF}/saltator", f"{BIN}/saltator", f"{BIN}/saltator-hypr", f"{BIN}/saltator-wm", f"{CONF}/umbriel",
+             f"{CONF}/hypr", f"{CONF}/niri", f"{CONF}/sway", STATE]
     paths = [p for p in paths if os.path.exists(p)]
     if not paths:
         return
@@ -1084,6 +1096,8 @@ def remove_terminal():
 
 # yours in ~/.config/saltator: kept through reinstall, saved to ~/.local/share/saltator on uninstall
 USER_FILES = ("settings.json", "keys.json")
+# yours in ~/.local/state/saltator: trophies, launcher history, the wallpaper and its colors
+USER_STATE = ("achievements.json", "launcher.json", "source", "source.color", "hue", "style", "night", "agenda.json")
 
 
 def install_files(app, clean):
@@ -1101,8 +1115,13 @@ def install_files(app, clean):
     back = [n for n in USER_FILES if not os.path.exists(f"{dst}/{n}") and os.path.exists(f"{DATA}/{n}")]
     for n in back:
         shutil.copy2(f"{DATA}/{n}", f"{dst}/{n}")
+    os.makedirs(STATE, exist_ok=True)
+    for n in USER_STATE:
+        if not os.path.exists(f"{STATE}/{n}") and os.path.exists(f"{DATA}/state/{n}"):
+            shutil.copy2(f"{DATA}/state/{n}", f"{STATE}/{n}")
+            back.append(n)
     if back:
-        note("your settings and keybinds from before the uninstall are back")
+        note("your settings, keybinds, achievements and wallpaper from before the uninstall are back")
     with open(f"{dst}/.version", "w") as f:
         f.write(f"{app.ver} {app.hash}\n")
     note("~/.config/saltator")
@@ -1118,10 +1137,10 @@ def install_files(app, clean):
     except (OSError, ValueError):
         pass
     os.makedirs(BIN, exist_ok=True)
-    for b in ("saltator", "saltator-hypr"):
+    for b in ("saltator", "saltator-hypr", "saltator-wm"):
         shutil.copy2(f"{REPO}/bin/{b}", f"{BIN}/{b}")
         os.chmod(f"{BIN}/{b}", 0o755)
-    note("~/.local/bin/saltator, saltator-hypr")
+    note("~/.local/bin/saltator, saltator-hypr, saltator-wm")
     # compositors started by systemd / sddm don't read your shell's PATH
     envd = f"{CONF}/environment.d/50-saltator.conf"
     os.makedirs(os.path.dirname(envd), exist_ok=True)
@@ -1152,9 +1171,9 @@ def install_files(app, clean):
 
 def install_compositors(app):
     say("Compositor")
-    comp = app.opt("compositor").value
+    comps = app.comps()
     replace = app.on("config")
-    if comp in (0, 2):
+    if "umbriel" in comps:
         u = f"{CONF}/umbriel"
         os.makedirs(u, exist_ok=True)
         old = umbriel_old_config(u)
@@ -1168,7 +1187,7 @@ def install_compositors(app):
         if replace:
             cur = f"{u}/config.toml"
             if os.path.exists(cur) and not os.path.exists(f"{u}/config.pre-saltator.toml") \
-                    and open(cur).read() != open(f"{u}/config.saltator.toml").read():
+                    and '"saltator session"' not in open(cur).read():
                 shutil.copy2(cur, f"{u}/config.pre-saltator.toml")
                 note("your Umbriel config: ~/.config/umbriel/config.pre-saltator.toml")
             shutil.copy2(f"{u}/config.saltator.toml", cur)
@@ -1179,7 +1198,10 @@ def install_compositors(app):
         if os.path.exists(f"{CONF}/saltator/keys.json"):
             sh(["python3", "-I", f"{CONF}/saltator/binds.py", "apply"])
             note("your keybind and mouse changes from settings are back")
-    if comp in (1, 2):
+    for c in ("niri", "sway"):
+        if c in comps:
+            install_simple_comp(c, replace)
+    if "hyprland" in comps:
         h = f"{CONF}/hypr"
         if replace:
             if os.path.isdir(h) and not os.path.exists(f"{h}/.saltator"):
@@ -1199,6 +1221,104 @@ def install_compositors(app):
         else:
             copy_tree(f"{REPO}/config/hypr", f"{CONF}/saltator/hypr-example")
             note("Hyprland: kept your config; saltator's is in ~/.config/saltator/hypr-example", B)
+
+
+# niri / sway: main config, its saltator copy, the user's own part; and how a monitor is set in it
+SIMPLE_COMP = {
+    "niri": ("config.kdl", "config.saltator.kdl", "saltator-local.kdl"),
+    "sway": ("config", "config.saltator", "saltator-local"),
+}
+
+
+def top_level_blocks(text, name):
+    """niri KDL / sway: the top-level `name ...` statements (one line, or a { } block) in text"""
+    out, lines, i = [], text.split("\n"), 0
+    while i < len(lines):
+        ln = lines[i]
+        if re.match(rf"^{name}\b", ln):
+            block, depth = [ln], ln.count("{") - ln.count("}")
+            while depth > 0 and i + 1 < len(lines):
+                i += 1
+                block.append(lines[i])
+                depth += lines[i].count("{") - lines[i].count("}")
+            out.append("\n".join(block))
+        i += 1
+    return out
+
+
+def with_includes(path, seen=None):
+    """a niri / sway config's text with the files it includes after it (followed down, each file once)"""
+    import glob
+    seen = seen if seen is not None else set()
+    path = os.path.realpath(path)
+    if path in seen or not os.path.isfile(path):
+        return ""
+    seen.add(path)
+    text = open(path, errors="replace").read()
+    out = [text]
+    for m in re.finditer(r'^include(?:\s+optional=\w+)?\s+"?([^"\n]+?)"?\s*$', text, re.M):
+        inc = os.path.expandvars(os.path.expanduser(m.group(1).strip()))
+        inc = inc if os.path.isabs(inc) else os.path.join(os.path.dirname(path), inc)
+        for f in sorted(glob.glob(inc)):
+            out.append(with_includes(f, seen))
+    return "\n".join(out)
+
+
+def saltator_configured(c):
+    """does c's config come from saltator already?"""
+    if c == "hyprland":
+        return os.path.exists(f"{CONF}/hypr/.saltator")
+    if c in SIMPLE_COMP:
+        f = f"{CONF}/{c}/{SIMPLE_COMP[c][0]}"
+        return os.path.exists(f) and "saltator session" in open(f, errors="replace").read()
+    return False
+
+
+def install_simple_comp(c, replace):
+    """niri or sway: saltator's config (yours saved first), with your monitors in saltator-local"""
+    d = f"{CONF}/{c}"
+    main, mine, local = SIMPLE_COMP[c]
+    os.makedirs(d, exist_ok=True)
+    cur = f"{d}/{main}"
+    old = open(cur).read() if os.path.exists(cur) else ""
+    shutil.copy2(f"{REPO}/config/{c}/{main}", f"{d}/{mine}")
+    if not os.path.exists(f"{d}/{local}"):
+        if os.path.exists(f"{DATA}/{c}-{local}"):
+            shutil.copy2(f"{DATA}/{c}-{local}", f"{d}/{local}")
+            note(f"{COMP_NAME[c]}: your ~/.config/{c}/{local} is back")
+        else:
+            outs = top_level_blocks(with_includes(cur), "output") if old and "saltator session" not in old else []
+            com = "//" if c == "niri" else "#"
+            with open(f"{d}/{local}", "w") as f:
+                f.write(f"{com} yours: monitors, input, window rules. saltator's installer never overwrites this file;\n"
+                        f"{com} {main} includes it last, so what you set here wins\n\n" + "\n\n".join(outs) + ("\n" if outs else ""))
+            if outs:
+                note(f"{COMP_NAME[c]}: your monitors moved to ~/.config/{c}/{local}")
+    if not replace:
+        note(f"{COMP_NAME[c]}: kept your {main}; saltator's is {mine} (autostart `saltator session`)", B)
+        return
+    if old and "saltator session" not in old and not os.path.exists(f"{d}/{main}.pre-saltator"):
+        shutil.copy2(cur, f"{d}/{main}.pre-saltator")
+        note(f"your {COMP_NAME[c]} config: ~/.config/{c}/{main}.pre-saltator")
+    shutil.copy2(f"{d}/{mine}", cur)
+    note(f"{COMP_NAME[c]}: ~/.config/{c}/{main}")
+
+
+def remove_simple_comp(c, keep_settings):
+    d = f"{CONF}/{c}"
+    main, mine, local = SIMPLE_COMP[c]
+    if keep_settings and os.path.exists(f"{d}/{local}"):
+        os.makedirs(DATA, exist_ok=True)
+        shutil.copy2(f"{d}/{local}", f"{DATA}/{c}-{local}")
+    if os.path.exists(f"{d}/{main}.pre-saltator"):
+        shutil.move(f"{d}/{main}.pre-saltator", f"{d}/{main}")
+        note(f"{COMP_NAME[c]}: your old {main} is back")
+    elif os.path.exists(f"{d}/{main}") and "saltator session" in open(f"{d}/{main}").read():
+        os.remove(f"{d}/{main}")
+    colors = "saltator-colors.kdl" if c == "niri" else "saltator-colors"
+    for f in (mine, colors):
+        if os.path.exists(f"{d}/{f}"):
+            os.remove(f"{d}/{f}")
 
 
 def umbriel_old_config(u):
@@ -1556,7 +1676,7 @@ def do_install(app, clean=False):
     app.refresh()
     print()
     say(f"Done in {time.time() - t0:.0f}s", GREEN)
-    comp = ["Umbriel", "Hyprland", "Umbriel or Hyprland"][app.opt("compositor").value]
+    comp = " or ".join(COMP_NAME[c] for c in app.comps())
     if DISTRO == "void":
         note("reboot once (services, groups), then pick Umbriel in your login screen or run start-umbriel on a tty")
     elif os.environ.get("WAYLAND_DISPLAY"):
@@ -1606,6 +1726,8 @@ def do_uninstall(app, keep_settings=True):
         if os.path.exists(f"{u}/{f}"):
             os.remove(f"{u}/{f}")
     shutil.rmtree(f"{u}/effects/saltator-flip", ignore_errors=True)
+    for c in SIMPLE_COMP:
+        remove_simple_comp(c, keep_settings)
     h = f"{CONF}/hypr"
     if os.path.exists(f"{h}/.saltator"):
         if keep_settings and os.path.exists(f"{h}/config/monitors.lua"):
@@ -1617,7 +1739,7 @@ def do_uninstall(app, keep_settings=True):
             note("Hyprland: your old ~/.config/hypr is back")
     if os.path.isdir("/usr/share/sddm/themes/saltator") and os.path.exists(f"{CONF}/saltator/sddm/sync"):
         sh([f"{CONF}/saltator/sddm/sync", "uninstall"])
-    for p in (f"{BIN}/saltator", f"{BIN}/saltator-hypr", f"{CONF}/environment.d/50-saltator.conf",
+    for p in (f"{BIN}/saltator", f"{BIN}/saltator-hypr", f"{BIN}/saltator-wm", f"{CONF}/environment.d/50-saltator.conf",
               f"{CONF}/kitty/saltator.conf", f"{CONF}/foot/saltator.ini", f"{CONF}/hypr/config/saltator-colors.lua",
               f"{CONF}/cava/themes/saltator", f"{CONF}/cava/themes/saltator-blocks", f"{CONF}/cava/themes/saltator-bands",
               f"{CONF}/vesktop/themes/saltator-colors.theme.css"):
@@ -1639,8 +1761,13 @@ def do_uninstall(app, keep_settings=True):
         os.makedirs(DATA, exist_ok=True)
         for n in saved:
             shutil.copy2(f"{CONF}/saltator/{n}", f"{DATA}/{n}")
+        os.makedirs(f"{DATA}/state", exist_ok=True)
+        for n in USER_STATE:
+            if os.path.exists(f"{STATE}/{n}"):
+                shutil.copy2(f"{STATE}/{n}", f"{DATA}/state/{n}")
+                saved.append(n)
         if saved:
-            note("your settings and keybinds: ~/.local/share/saltator (installing again puts them back)")
+            note("your settings, keybinds, achievements and wallpaper: ~/.local/share/saltator (installing again puts them back)")
     for d in (f"{CONF}/saltator", STATE, f"{HOME}/.cache/saltator"):
         shutil.rmtree(d, ignore_errors=True)
     app.refresh()

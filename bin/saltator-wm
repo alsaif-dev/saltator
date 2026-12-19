@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""saltator <-> niri / sway glue: the bar's feeds, in the shape `umbriel subscribe` prints.
+
+  saltator-wm workspaces   one JSON line per change:
+                           {"data": [{"output", "index", "id", "active", "focused", "occupied"}]}
+  saltator-wm submap       {"data": "<mode>"} on every change ("" = default; sway modes, niri has none)
+
+niri: workspaces are per monitor already, "index" is niri's idx on that monitor.
+sway: workspace numbers are global (Mod+1 is workspace 1 wherever it lives); "index" is that number.
+(Hyprland has its own: saltator-hypr.)
+"""
+import json
+import os
+import subprocess
+import sys
+
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+
+def lines(cmd):
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    for ln in p.stdout:
+        ln = ln.strip()
+        if ln:
+            try:
+                yield json.loads(ln)
+            except ValueError:
+                pass
+
+
+# ---- niri: keep the state the event stream describes (it starts with the full picture)
+def niri_workspaces():
+    wss, wins, last = {}, {}, None
+    for ev in lines(["niri", "msg", "--json", "event-stream"]):
+        (kind, d), = ev.items()
+        if kind == "WorkspacesChanged":
+            wss = {w["id"]: w for w in d["workspaces"]}
+        elif kind == "WorkspaceActivated" and d["id"] in wss:
+            out = wss[d["id"]]["output"]
+            for w in wss.values():
+                if w["output"] == out:
+                    w["is_active"] = w["id"] == d["id"]
+                if d["focused"]:
+                    w["is_focused"] = w["id"] == d["id"]
+        elif kind == "WindowsChanged":
+            wins = {w["id"]: w.get("workspace_id") for w in d["windows"]}
+        elif kind == "WindowOpenedOrChanged":
+            wins[d["window"]["id"]] = d["window"].get("workspace_id")
+        elif kind == "WindowClosed":
+            wins.pop(d["id"], None)
+        else:
+            continue
+        used = set(wins.values())
+        snap = {"data": [{
+            "output": w.get("output") or "", "index": w["idx"], "id": w["id"],
+            "active": bool(w.get("is_active")), "focused": bool(w.get("is_focused")),
+            "occupied": w["id"] in used,
+        } for w in sorted(wss.values(), key=lambda w: (w.get("output") or "", w["idx"]))]}
+        if snap != last:
+            emit(snap)
+            last = snap
+
+
+# ---- sway: ask again on every event (cheap, and always right)
+def sway(t):
+    return json.loads(subprocess.run(["swaymsg", "-r", "-t", t], capture_output=True, text=True).stdout or "null")
+
+
+def sway_snapshot():
+    full = {}
+
+    def walk(n, ws=None):
+        if n.get("type") == "workspace":
+            ws = n["name"]
+            full.setdefault(ws, False)
+        elif ws and n.get("type") in ("con", "floating_con") and not n.get("nodes") and not n.get("floating_nodes"):
+            full[ws] = True
+        for c in n.get("nodes", []) + n.get("floating_nodes", []):
+            walk(c, ws)
+    walk(sway("get_tree") or {})
+    out = []
+    for w in sway("get_workspaces") or []:
+        if w["name"] == "__i3_scratch":
+            continue
+        out.append({
+            "output": w["output"], "index": w["num"] if w["num"] > 0 else len(out) + 1, "id": w["id"],
+            "active": w["visible"], "focused": w["focused"], "occupied": full.get(w["name"], False),
+        })
+    return {"data": out}
+
+
+def sway_workspaces():
+    last = sway_snapshot()
+    emit(last)
+    for _ in lines(["swaymsg", "-r", "-m", "-t", "subscribe", '["workspace","window","output"]']):
+        snap = sway_snapshot()
+        if snap != last:
+            emit(snap)
+            last = snap
+
+
+def sway_submap():
+    st = sway("get_binding_state") or {}
+    emit({"data": "" if st.get("name", "default") == "default" else st["name"]})
+    for ev in lines(["swaymsg", "-r", "-m", "-t", "subscribe", '["mode"]']):
+        mode = ev.get("change", "default")
+        emit({"data": "" if mode == "default" else mode})
+
+
+def main():
+    kind = sys.argv[1] if len(sys.argv) > 1 else ""
+    if os.environ.get("NIRI_SOCKET"):
+        if kind == "workspaces":
+            niri_workspaces()
+        elif kind == "submap":
+            emit({"data": ""})
+            # nothing will change: stay up so the bar doesn't restart this every 2 s
+            subprocess.run(["sleep", "infinity"])
+        else:
+            sys.exit(__doc__)
+    elif os.environ.get("SWAYSOCK"):
+        if kind == "workspaces":
+            sway_workspaces()
+        elif kind == "submap":
+            sway_submap()
+        else:
+            sys.exit(__doc__)
+    else:
+        sys.exit("saltator-wm: not on niri or sway")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass

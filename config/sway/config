@@ -1,0 +1,171 @@
+# saltator for sway: i3-style tiling, duotone borders. Colors come from saltator-colors (written by `saltator`).
+# Yours (monitors, input, window rules): saltator-local, included last and never overwritten.
+# Check with: sway --validate
+# Reference: man 5 sway
+
+set $mod Mod4
+
+exec wl-paste --type text --watch cliphist store
+exec wl-paste --type image --watch cliphist store
+# password prompts for apps (Arch keeps it in /usr/lib/polkit-gnome, Fedora / Void in /usr/libexec)
+exec sh -c 'for a in /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 /usr/libexec/polkit-gnome-authentication-agent-1; do [ -x $a ] && exec $a; done'
+exec saltator session
+# the bar and wallpaper come from saltator: no swaybar, no swaybg
+bar {
+    mode invisible
+}
+
+# Outputs: sway picks the preferred mode for every monitor. Set your own in saltator-local:
+# output DP-1 mode 1920x1080@143.997Hz position 0 0
+
+input type:keyboard xkb_layout us
+input type:touchpad {
+    tap enabled
+    natural_scroll enabled
+}
+
+# Look: light inner border, big gaps, no titles
+default_border pixel 2
+default_floating_border pixel 2
+titlebar_border_thickness 0
+hide_edge_borders none
+gaps inner 18
+gaps outer 0
+smart_gaps off
+focus_follows_mouse yes
+mouse_warping none
+font pango:CozetteVector 10
+seat * xcursor_theme default 24
+
+# saltator's floating windows (quickshell FloatingWindow, matched by title)
+for_window [title="^saltator settings$"] floating enable, resize set 1000 680, move position center
+for_window [title="^saltator shot$"] floating enable, resize set 1400 860, move position center
+for_window [app_id="^saltator-"] floating enable
+
+floating_modifier $mod normal
+
+# Apps
+bindsym --no-repeat $mod+q exec foot
+bindsym --no-repeat $mod+a exec saltator cava
+bindsym --no-repeat $mod+Alt+a exec saltator cava blocks
+bindsym --no-repeat $mod+Ctrl+a exec saltator cava bands
+bindsym --no-repeat $mod+Shift+w exec saltator wall
+bindsym --no-repeat $mod+s exec saltator panel
+bindsym --no-repeat $mod+comma exec saltator settings
+bindsym --no-repeat $mod+v exec saltator clip
+bindsym --no-repeat $mod+n exec saltator notifs
+bindsym --no-repeat $mod+b exec xdg-open https://
+bindsym --no-repeat $mod+e exec saltator files
+bindsym --no-repeat $mod+c kill
+bindsym --no-repeat $mod+Alt+f fullscreen toggle
+bindsym --no-repeat $mod+f fullscreen toggle
+bindsym --no-repeat $mod+z floating toggle
+bindsym --no-repeat $mod+t layout toggle split tabbed
+
+# Brightness
+bindsym --locked $mod+F11 exec saltator bright -5
+bindsym --locked $mod+F12 exec saltator bright +5
+
+# Screenshots, recording, tools
+bindsym --no-repeat $mod+p exec saltator shot area
+bindsym --no-repeat $mod+Shift+p exec saltator shot edit
+bindsym --no-repeat $mod+Alt+p exec saltator shot full
+bindsym --no-repeat $mod+Shift+s exec saltator capture
+bindsym --no-repeat $mod+Shift+r exec saltator restart
+bindsym --no-repeat $mod+Ctrl+r exec saltator rec
+bindsym --no-repeat $mod+Shift+Alt+r exec saltator rec full
+bindsym --no-repeat $mod+Shift+c exec saltator pick
+bindsym --no-repeat $mod+Shift+t exec saltator ocr
+bindsym --no-repeat $mod+Alt+q exec saltator qr
+bindsym --no-repeat $mod+Shift+n exec saltator night
+bindsym --no-repeat $mod+Shift+i exec saltator awake
+
+# Lock
+bindsym --no-repeat $mod+l exec saltator lock
+
+# Media / volume
+set $volup exec wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+
+set $voldown exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
+set $mute exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+bindsym --no-repeat $mod+space exec playerctl play-pause
+bindsym --locked $mod+Alt+Left exec playerctl previous
+bindsym --locked $mod+Alt+Right exec playerctl next
+bindsym --locked $mod+Alt+Up $volup
+bindsym --locked $mod+Alt+Down $voldown
+bindsym --locked --no-repeat $mod+Alt+m $mute
+bindsym --locked XF86AudioRaiseVolume $volup
+bindsym --locked XF86AudioLowerVolume $voldown
+bindsym --locked --no-repeat XF86AudioMute $mute
+bindsym --locked --no-repeat XF86AudioPlay exec playerctl play-pause
+bindsym --locked --no-repeat XF86AudioPause exec playerctl play-pause
+bindsym --locked XF86AudioNext exec playerctl next
+bindsym --locked XF86AudioPrev exec playerctl previous
+
+# Panels
+bindsym --no-repeat $mod+r exec saltator launcher
+bindsym --no-repeat $mod+m exec saltator lyrics
+bindsym --no-repeat $mod+Shift+m exec saltator music
+
+# Focus / move
+bindsym $mod+Left focus left
+bindsym $mod+Right focus right
+bindsym $mod+Up focus up
+bindsym $mod+Down focus down
+bindsym $mod+Shift+Left move left
+bindsym $mod+Shift+Right move right
+bindsym $mod+Shift+Up move up
+bindsym $mod+Shift+Down move down
+
+# Resize +-5%
+bindsym $mod+Ctrl+Left resize shrink width 5 ppt
+bindsym $mod+Ctrl+Right resize grow width 5 ppt
+bindsym $mod+Ctrl+Up resize shrink height 5 ppt
+bindsym $mod+Ctrl+Down resize grow height 5 ppt
+
+# Workspaces
+bindsym $mod+1 workspace number 1
+bindsym $mod+2 workspace number 2
+bindsym $mod+3 workspace number 3
+bindsym $mod+4 workspace number 4
+bindsym $mod+5 workspace number 5
+bindsym $mod+6 workspace number 6
+bindsym $mod+7 workspace number 7
+bindsym $mod+8 workspace number 8
+bindsym $mod+9 workspace number 9
+bindsym $mod+0 workspace number 10
+bindsym $mod+Shift+1 move container to workspace number 1
+bindsym $mod+Shift+2 move container to workspace number 2
+bindsym $mod+Shift+3 move container to workspace number 3
+bindsym $mod+Shift+4 move container to workspace number 4
+bindsym $mod+Shift+5 move container to workspace number 5
+bindsym $mod+Shift+6 move container to workspace number 6
+bindsym $mod+Shift+7 move container to workspace number 7
+bindsym $mod+Shift+8 move container to workspace number 8
+bindsym $mod+Shift+9 move container to workspace number 9
+bindsym $mod+Shift+0 move container to workspace number 10
+
+# Escape hatches
+bindsym $mod+Shift+e exit
+bindsym $mod+Shift+o reload
+
+# Gaming mode: every key goes to the game; only Mod+Shift+G and the media keys still work
+bindsym --no-repeat $mod+Shift+g mode game
+mode game {
+    bindsym --no-repeat $mod+Shift+g mode default
+    bindsym --no-repeat $mod+space exec playerctl play-pause
+    bindsym --locked $mod+Alt+Left exec playerctl previous
+    bindsym --locked $mod+Alt+Right exec playerctl next
+    bindsym --locked $mod+Alt+Up $volup
+    bindsym --locked $mod+Alt+Down $voldown
+    bindsym --locked --no-repeat $mod+Alt+m $mute
+    bindsym --locked XF86AudioRaiseVolume $volup
+    bindsym --locked XF86AudioLowerVolume $voldown
+    bindsym --locked --no-repeat XF86AudioMute $mute
+    bindsym --locked --no-repeat XF86AudioPlay exec playerctl play-pause
+    bindsym --locked --no-repeat XF86AudioPause exec playerctl play-pause
+    bindsym --locked XF86AudioNext exec playerctl next
+    bindsym --locked XF86AudioPrev exec playerctl previous
+}
+
+include saltator-colors
+include saltator-local

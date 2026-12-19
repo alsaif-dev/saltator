@@ -26,6 +26,11 @@ const RU = {
   "EndeavourOS, Garuda: same packages as Arch, untested": "EndeavourOS, Garuda: те же пакеты, что в Arch, не проверялось",
   "the main one: settings can rebind every key": "основной: в настройках можно переназначить любую клавишу",
   "0.57+, the Lua config": "0.57+, Lua-конфиг",
+  "scrolling columns; game mode isn't there (no key modes)": "прокручиваемые колонки; без игрового режима (нет режимов клавиш)",
+  "i3-style tiling, game mode included": "тайлинг как в i3, игровой режим есть",
+  "Umbriel, niri or sway, built from source": "Umbriel, niri или sway; Umbriel собирается из исходников",
+  "45+, Umbriel, niri or sway, first install ~25 min": "45+, Umbriel, niri или sway, первая установка ~25 мин",
+  "any of them, or all": "любой из них или все",
   // features
   "Bar": "Бар", "Control panel": "Панель управления", "Launcher": "Лаунчер", "Wallpapers": "Обои",
   "Desktop cards": "Карточки на столе", "Lock screen": "Экран блокировки", "Screenshots": "Скриншоты",
@@ -66,13 +71,15 @@ const t = s => lang === "ru" ? (RU[s] ?? s) : s;
 const distros = [
   ["Arch Linux", "supported", "the main target"],
   ["CachyOS", "made on it", "what saltator is made on"],
-  ["Void Linux", "new", "Umbriel only, built from source"],
-  ["Fedora", "new", "45+, Umbriel only, first install ~25 min"],
+  ["Void Linux", "new", "Umbriel, niri or sway, built from source"],
+  ["Fedora", "new", "45+, Umbriel, niri or sway, first install ~25 min"],
   ["Arch-based", "should work", "EndeavourOS, Garuda: same packages as Arch, untested"],
 ];
 const comps = [
   ["Umbriel", "https://github.com/noctalia-dev/umbriel", "the main one: settings can rebind every key"],
   ["Hyprland", "https://hyprland.org", "0.57+, the Lua config"],
+  ["niri", "https://github.com/YaLTeR/niri", "scrolling columns; game mode isn't there (no key modes)"],
+  ["sway", "https://swaywm.org", "i3-style tiling, game mode included"],
 ];
 const features = [
   ["Bar", "", "workspaces, media, clock, tray, stats, updates, privacy markers. strip, islands or pills, any edge."],
@@ -95,7 +102,7 @@ const shots = [
   ["desk.jpg", "THE DESKTOP"],
 ];
 const steps = [
-  ["packages", "what's missing for your choices"], ["compositor", "Umbriel, Hyprland or both"],
+  ["packages", "what's missing for your choices"], ["compositor", "any of them, or all"],
   ["config", "saltator's, yours is saved first"], ["login", "the SDDM theme"],
   ["wallpapers", "generated, classics, coast"], ["font", "Cozette"], ["cursor", "Catppuccin, recolored"],
   ["terminal", "foot + fish + starship"], ["extras", "visualizer, OCR, recording, music..."],
