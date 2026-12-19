@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tarfile
+import tomllib
 import termios
 import time
 import tty
@@ -1081,17 +1082,27 @@ def remove_terminal():
         note("your login shell is still fish; `chsh -s /bin/bash` switches back")
 
 
+# yours in ~/.config/saltator: kept through reinstall, saved to ~/.local/share/saltator on uninstall
+USER_FILES = ("settings.json", "keys.json")
+
+
 def install_files(app, clean):
     say("Files")
     backup("before-install")
     dst = f"{CONF}/saltator"
     if clean and os.path.isdir(dst):
-        keep = {n: open(f"{dst}/{n}").read() for n in ("settings.json",) if os.path.exists(f"{dst}/{n}")}
+        keep = {n: open(f"{dst}/{n}").read() for n in USER_FILES if os.path.exists(f"{dst}/{n}")}
         shutil.rmtree(dst)
         os.makedirs(dst)
         for n, t in keep.items():
             open(f"{dst}/{n}", "w").write(t)
     copy_tree(f"{REPO}/config/saltator", dst)
+    # back after an uninstall: what it saved comes back
+    back = [n for n in USER_FILES if not os.path.exists(f"{dst}/{n}") and os.path.exists(f"{DATA}/{n}")]
+    for n in back:
+        shutil.copy2(f"{DATA}/{n}", f"{dst}/{n}")
+    if back:
+        note("your settings and keybinds from before the uninstall are back")
     with open(f"{dst}/.version", "w") as f:
         f.write(f"{app.ver} {app.hash}\n")
     note("~/.config/saltator")
@@ -1146,7 +1157,10 @@ def install_compositors(app):
     if comp in (0, 2):
         u = f"{CONF}/umbriel"
         os.makedirs(u, exist_ok=True)
+        old = umbriel_old_config(u)
         shutil.copy2(f"{REPO}/config/umbriel/config.saltator.toml", f"{u}/config.saltator.toml")
+        if old:
+            umbriel_carry_over(u, old)
         umbriel_workspace_syntax(f"{u}/config.saltator.toml")
         # settings > Fun > upside down: screen effects the config includes
         shutil.copy2(f"{REPO}/config/umbriel/saltator-fun.toml", f"{u}/saltator-fun.toml")
@@ -1173,12 +1187,89 @@ def install_compositors(app):
                 if not os.path.exists(old):
                     shutil.move(h, old)
                     note("your Hyprland config: ~/.config/hypr.pre-saltator")
+            mon = f"{h}/config/monitors.lua"
+            mine = open(mon).read() if os.path.exists(f"{h}/.saltator") and os.path.exists(mon) else \
+                open(f"{DATA}/hypr-monitors.lua").read() if os.path.exists(f"{DATA}/hypr-monitors.lua") else None
             copy_tree(f"{REPO}/config/hypr", h)
+            if mine is not None:
+                open(mon, "w").write(mine)
+                note("Hyprland: kept your monitors.lua")
             open(f"{h}/.saltator", "w").write("installed by saltator\n")
             note("Hyprland: ~/.config/hypr")
         else:
             copy_tree(f"{REPO}/config/hypr", f"{CONF}/saltator/hypr-example")
             note("Hyprland: kept your config; saltator's is in ~/.config/saltator/hypr-example", B)
+
+
+def umbriel_old_config(u):
+    """text of the saltator Umbriel config this install replaces (the live one first), "" if none"""
+    for f in (f"{u}/config.toml", f"{u}/config.saltator.toml", f"{DATA}/umbriel-config.toml"):
+        if os.path.exists(f):
+            t = open(f).read()
+            if '"saltator session"' in t:
+                return t
+    return ""
+
+
+# tables / rule lists of yours that live in saltator-local.toml (the template has only comments for them)
+LOCAL_HEADS = re.compile(r"^\[(output\.[^\]]+|input\.(mouse|touchpad|tablet)|\[(window_rule|layer_rule|security_context_rule|workspace)\])\]\s*$")
+
+
+def umbriel_carry_over(u, old):
+    """what the old config had of yours survives the fresh one: monitors, mouse, window / security rules go to
+    saltator-local.toml (included last, never overwritten), extra autostart lines into the new config,
+    hand-edited keybinds into keys.json (binds.py adopt; the apply below puts them in)"""
+    fresh_path = f"{u}/config.saltator.toml"
+    fresh = open(fresh_path).read()
+    local = f"{u}/saltator-local.toml"
+    if not os.path.exists(local):
+        blocks, cur = [], None
+        lines = old.split("\n")
+        for i, ln in enumerate(lines):
+            if ln.startswith("["):
+                if cur:
+                    blocks.append(cur)
+                cur = None
+                if LOCAL_HEADS.match(ln.strip()):
+                    # the comment lines right above belong to it
+                    j = i
+                    while j > 0 and lines[j - 1].startswith("#"):
+                        j -= 1
+                    cur = lines[j:i + 1]
+            elif cur is not None:
+                cur.append(ln)
+        if cur:
+            blocks.append(cur)
+        keep = []
+        for b in blocks:
+            # comments / blank lines at the end belong to whatever comes next
+            while b and (not b[-1].strip() or b[-1].startswith("#")):
+                b.pop()
+            head = next(i for i, ln in enumerate(b) if ln.startswith("["))
+            body = "\n".join(b[head:]).strip()
+            # a table / rule the template already has isn't yours
+            if body and body not in fresh:
+                keep.append("\n".join(b).strip())
+        if keep:
+            with open(local, "w") as f:
+                f.write("# yours: monitors, mouse, window and security rules. saltator's installer never overwrites\n"
+                        "# this file; config.saltator.toml includes it (its own settings win where both set one)\n\n"
+                        + "\n\n".join(keep) + "\n")
+            note("your monitors / rules: ~/.config/umbriel/saltator-local.toml")
+    try:
+        was = tomllib.loads(old).get("general", {}).get("autostart", [])
+        now = tomllib.loads(fresh).get("general", {}).get("autostart", [])
+    except tomllib.TOMLDecodeError:
+        was, now = [], []
+    extra = [a for a in was if a not in now]
+    if extra and '  "saltator session",' in fresh:
+        fresh = fresh.replace('  "saltator session",', "".join(f"  {json.dumps(a)},\n" for a in extra) + '  "saltator session",', 1)
+        open(fresh_path, "w").write(fresh)
+        note("kept your autostart: " + ", ".join(os.path.basename(a.split()[0]) for a in extra))
+    tmp = f"{u}/.config.old.toml"
+    open(tmp, "w").write(old)
+    sh(["python3", "-I", f"{CONF}/saltator/binds.py", "adopt", tmp])
+    os.remove(tmp)
 
 
 def umbriel_workspace_syntax(path):
@@ -1501,6 +1592,11 @@ def do_uninstall(app, keep_settings=True):
     backup("before-uninstall")
     stop_shell()
     u = f"{CONF}/umbriel"
+    old = umbriel_old_config(u) if os.path.isdir(u) else ""
+    if old and keep_settings:
+        # monitors, rules, autostart and keybinds in it come back with the next install
+        os.makedirs(DATA, exist_ok=True)
+        open(f"{DATA}/umbriel-config.toml", "w").write(old)
     if os.path.exists(f"{u}/config.pre-saltator.toml"):
         shutil.move(f"{u}/config.pre-saltator.toml", f"{u}/config.toml")
         note("Umbriel: your old config.toml is back")
@@ -1512,6 +1608,9 @@ def do_uninstall(app, keep_settings=True):
     shutil.rmtree(f"{u}/effects/saltator-flip", ignore_errors=True)
     h = f"{CONF}/hypr"
     if os.path.exists(f"{h}/.saltator"):
+        if keep_settings and os.path.exists(f"{h}/config/monitors.lua"):
+            os.makedirs(DATA, exist_ok=True)
+            shutil.copy2(f"{h}/config/monitors.lua", f"{DATA}/hypr-monitors.lua")
         shutil.rmtree(h)
         if os.path.isdir(f"{CONF}/hypr.pre-saltator"):
             shutil.move(f"{CONF}/hypr.pre-saltator", h)
@@ -1535,10 +1634,13 @@ def do_uninstall(app, keep_settings=True):
     if os.path.exists(FISH_PATH):
         os.remove(FISH_PATH)
     remove_line(f"{CONF}/kitty/kitty.conf", KITTY_INC)
-    if keep_settings and os.path.exists(f"{CONF}/saltator/settings.json"):
+    if keep_settings:
+        saved = [n for n in USER_FILES if os.path.exists(f"{CONF}/saltator/{n}")]
         os.makedirs(DATA, exist_ok=True)
-        shutil.copy2(f"{CONF}/saltator/settings.json", f"{DATA}/settings.json")
-        note("your settings: ~/.local/share/saltator/settings.json")
+        for n in saved:
+            shutil.copy2(f"{CONF}/saltator/{n}", f"{DATA}/{n}")
+        if saved:
+            note("your settings and keybinds: ~/.local/share/saltator (installing again puts them back)")
     for d in (f"{CONF}/saltator", STATE, f"{HOME}/.cache/saltator"):
         shutil.rmtree(d, ignore_errors=True)
     app.refresh()

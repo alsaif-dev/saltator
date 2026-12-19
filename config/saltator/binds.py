@@ -12,6 +12,8 @@ config.saltator.toml (`saltator on` copies that one over config.toml), and also 
   binds.py delete KEY                    remove a shortcut made with `add`
   binds.py input SECTION.KEY VALUE       e.g. mouse.sensitivity 0.3 (VALUE is JSON: 0.3, true, "flat")
   binds.py apply                         re-apply keys.json to the Umbriel configs
+  binds.py adopt OLDCONFIG               record what an old config did differently (hand edits too) in
+                                         keys.json, before an update replaces it; `apply` puts it back
 """
 import json
 import os
@@ -332,6 +334,25 @@ def main():
         err = each(lambda lines: set_input(lines, path, value))
         if not err:
             j["input"][path] = value
+    elif a[0] == "adopt":
+        # the fresh config (config.saltator.toml) against the one it replaces: a key that now runs something
+        # else becomes a custom shortcut, a bind switched off there stays off, an action on another key moves
+        fresh, old = binds(read(FILES[1])), binds(read(a[1]))
+        on = {(norm(b[1]), b[2]) for b in fresh if not b[3]}
+        for _, key, act, off, _ in old:
+            if (norm(key), act) in on and not off:
+                continue
+            now = [b for b in fresh if b[2] == act and not b[3]]
+            if off:
+                # switched off in the old config: unbind it here too (only if it's still on under that key)
+                if any(norm(b[1]) == norm(key) for b in now):
+                    j["rebind"][f"{now[0][1]}\t{act}"] = ""
+            elif now and not act.startswith("spawn "):
+                j["rebind"].setdefault(f"{now[0][1]}\t{act}", key)
+            elif act.startswith("spawn ") and not any(c["key"] == key for c in j["custom"]):
+                j["custom"].append({"key": key, "cmd": act[len("spawn "):]})
+        save_journal(j)
+        return
     elif a[0] == "apply":
         # after an update put fresh configs in place: rebinds, customs and input again
         def replay(lines):
