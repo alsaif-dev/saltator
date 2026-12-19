@@ -651,7 +651,8 @@ Item {
             clickable: true
             onClicked: Qt.openUrlExternally("https://wttr.in/" + encodeURIComponent(city))
             function deg(c, f) { return (fahr ? f : c) + "°"; }
-            onCityChanged: fetch.restart()
+            // a new city: drop the old place's numbers and fetch soon (not at the next 30 min tick)
+            onCityChanged: { data = null; failed = false; fetch.interval = 1500; fetch.restart(); }
             Process {
                 id: weatherProc
                 command: ["curl", "-s", "-m", "15", "https://wttr.in/" + encodeURIComponent(wc.city) + "?format=j1"]
