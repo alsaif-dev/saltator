@@ -8,6 +8,8 @@
 
 built on [Quickshell](https://quickshell.org), for [Umbriel](https://github.com/noctalia-dev/umbriel) or [Hyprland](https://hyprland.org)
 
+**[ignatiliya1.github.io/saltator](https://ignatiliya1.github.io/saltator/)**
+
 ![saltator recoloring itself from each wallpaper](docs/demo.gif)
 
 ![desktop](docs/desk.jpg)
