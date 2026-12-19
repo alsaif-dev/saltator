@@ -128,7 +128,7 @@ cd saltator
 
 </div>
 
-The installer walks through seven steps on the left (`↑↓`), you change each one with `←→`,
+The installer walks through nine steps on the left (`↑↓`), you change each one with `←→`,
 and the last one, **go**, shows the whole plan before anything runs:
 
 | step | |

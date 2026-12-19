@@ -673,8 +673,11 @@ Singleton {
         ach = { got: Object.assign({}, ach.got, { [id]: Date.now() }), count: ach.count };
         achFile.setText(JSON.stringify(ach, null, 1) + "\n");
         if (id !== "all" && achievementList.every(x => x.id === "all" || x.secret || ach.got[x.id])) Qt.callLater(() => achieve("all"));
-        Quickshell.execDetached(["notify-send", "-a", "saltator", "-h", "string:image-path:" + Qt.resolvedUrl("trophy.png"),
-            tr("Achievement unlocked") + ": " + tr(a.name), tr(a.desc)]);
+        // trophy-base.png's greys take the current palette (trophytint.py), then the toast shows it
+        const icon = home + "/.cache/saltator/trophy-" + Date.now() + ".png";  // new name each time: Qt caches images by path
+        Quickshell.execDetached(["sh", "-c", 'python3 -I "$1" "$2" "$3" "$4" "$5" "$6"; exec notify-send -a saltator -h "string:image-path:$3" "$7" "$8"', "sh",
+            home + "/.config/saltator/trophytint.py", Qt.resolvedUrl("trophy-base.png").toString().replace("file://", ""), icon,
+            c.outer, c.fg, c.bright, tr("Achievement unlocked") + ": " + tr(a.name), tr(a.desc)]);
     }
     // counts toward an achievement (settings opens); reaching goal -> achieve(id)
     function bump(name, by, goal, id) {
