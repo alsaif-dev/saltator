@@ -10,6 +10,8 @@ Singleton {
     // colors.json; c is what everything draws with (party mode spins its hue, see below)
     property var cFile: ({ bg: "#221838", bg_alt: "#2e2150", fg: "#cfc6ee", bright: "#ece8f7", mid: "#6e5fa8", dim: "#5d5677", outer: "#130e22" })
     readonly property var c: partyOn ? partyColors : cFile
+    // settings > Mode light: gen.py wrote a light palette (light bg, dark text); highlights fade to black, not white
+    readonly property bool light: Qt.color(cFile.bg).hslLightness > 0.5
     readonly property string font: "CozetteVector"
     readonly property string home: Quickshell.env("HOME")
 
@@ -252,7 +254,8 @@ Singleton {
         const hex = String(from).replace("#", "");
         const rgb = [0, 2, 4].map(i => parseInt(hex.substr(hex.length === 8 ? i + 2 : i, 2), 16));
         const k = Math.max(0, Math.min(1, t));
-        return "#" + rgb.map(v => Math.round(v + (255 - v) * k).toString(16).padStart(2, "0")).join("");
+        const to = light ? 0 : 255;
+        return "#" + rgb.map(v => Math.round(v + (to - v) * k).toString(16).padStart(2, "0")).join("");
     }
     // plain object, mutated in place: reading it from bindings never notifies (a counter property looped)
     readonly property var gradStore: ({ map: {}, size: 0 })
@@ -590,10 +593,10 @@ Singleton {
         return a && a.secret || diamondAch.includes(id) ? "diamond" : goldAch.includes(id) ? "gold" : "bronze";
     }
     // from the file's colors, not party mode's spinning ones (a new file every quarter second otherwise)
-    readonly property string trophyKey: [cFile.outer, cFile.fg, cFile.bright, cFile.dim].map(x => String(x).replace("#", "").toLowerCase()).join("")
+    readonly property string trophyKey: (light ? [cFile.bright, cFile.fg, cFile.bg_alt, cFile.dim] : [cFile.outer, cFile.fg, cFile.bright, cFile.dim]).map(x => String(x).replace("#", "").toLowerCase()).join("")
     readonly property string trophyDir: home + "/.cache/saltator/trophies"
     readonly property var trophyArgs: [home + "/.config/saltator/trophytint.py", Qt.resolvedUrl("trophy-gold.png").toString().replace("file://", "").replace(/\/[^/]*$/, ""),
-        trophyDir, cFile.outer, cFile.fg, cFile.bright, cFile.dim]
+        trophyDir, ...(light ? [cFile.bright, cFile.fg, cFile.bg_alt] : [cFile.outer, cFile.fg, cFile.bright]), cFile.dim]
     function achIcon(id, got) { return trophyDir + "/" + (got ? achTier(id) : "locked") + "-" + trophyKey + ".png"; }
     // bumped once the files for this palette exist, so the achievements page reloads its images
     property int trophyGen: 0

@@ -233,10 +233,10 @@ theme() {
             ffmpeg -v error -y -i "$wall" -frames:v 1 "$STATE/anim-frame.png"
         src=$STATE/anim-frame.png
     fi
-    # original wallpapers take their colors from the image unless a hue is asked for explicitly;
-    # duotone keeps the previous hue when only re-theming the same wallpaper
+    # a new wallpaper starts on its own colors (auto); re-theming the same one (switching duotone / original,
+    # light / dark) keeps the hue, so the shell's colors don't change with the style
     if [[ -z $hue ]]; then
-        if [[ $style == original || $wall != "$prev" ]]; then hue=auto; else hue=$(cat "$STATE/hue" 2>/dev/null || echo auto); fi
+        if [[ $wall != "$prev" ]]; then hue=auto; else hue=$(cat "$STATE/hue" 2>/dev/null || echo auto); fi
     fi
     echo "$wall" >"$STATE/source"
     echo "$hue" >"$STATE/hue"
@@ -404,7 +404,9 @@ case ${1:-} in
             # color-named wallpaper: gen.py's source color (same as the bar), else the image
             src=$(cat "$STATE/source.color" 2>/dev/null)
             if [[ -n $src ]]; then what=(color hex "$src"); else what=(image "$STATE/wall.png" --source-color-index 0); fi
-            matugen "${what[@]}" -c "$SERP/assets/matugen/config.toml" -m dark \
+            # settings > Mode: light themes the apps light too
+            mode=$(jq -r 'if .light_mode == true then "light" else "dark" end' "$SALTATOR/settings.json" 2>/dev/null || echo dark)
+            matugen "${what[@]}" -c "$SERP/assets/matugen/config.toml" -m "$mode" \
                 -t scheme-tonal-spot -j hex >"$PAL.tmp" && mv -f "$PAL.tmp" "$PAL"
             apptheme=$SERP/scripts/theming/apptheme.py
             # pass every installed app the settings allow: apptheme undoes (restores) apps missing from --enabled,
@@ -421,7 +423,7 @@ off = set(cfg.get("disabled_apps", [])) | {"fastfetch"}
 on = cfg.get("matugen", True)
 print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") and a["id"] not in off))')
             echo "apps: $apps"
-            python3 -I "$apptheme" apply --enabled "$apps" --mode dark --sync-color-scheme
+            python3 -I "$apptheme" apply --enabled "$apps" --mode "$mode" --sync-color-scheme
             # apptheme points cava at its own theme; saltator keeps cava on 'saltator'
             grep -q '"saltator session"' "$UMB/config.toml" &&
                 sed -i "s/^theme = .*/theme = 'saltator'/" ~/.config/cava/config

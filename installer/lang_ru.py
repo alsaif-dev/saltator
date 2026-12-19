@@ -23,6 +23,9 @@ EXACT = {
     "yes": "да",
     "no": "нет",
     "both": "оба",
+    "all": "все",
+    "coast": "побережье",
+    "sea": "море",
     # choices
     "saltator's": "от saltator",
     "keep mine": "оставить мой",
@@ -50,9 +53,11 @@ EXACT = {
     "An SDDM theme that follows your wallpaper and colors.\nNeeds sudo once; it updates itself after that.":
         "Тема SDDM, которая следует за вашими обоями и цветами.\nНужен sudo один раз, дальше обновляется сама.",
     "generated: 6 original pictures made on your machine.\nclassics: 16 public-domain paintings and NASA photos (Hokusai,\n"
-    "Van Gogh, Friedrich, Earthrise, Webb...), downloaded from Wikimedia\nCommons with a credits file. All go to ~/Pictures/Wallpapers.":
+    "Van Gogh, Friedrich, Earthrise, Webb...), downloaded from Wikimedia\nCommons with a credits file.\n"
+    "coast: 3 photos of the Mediterranean shore by saltator's author.\nAll go to ~/Pictures/Wallpapers.":
         "сгенерированные: 6 своих картинок, нарисованных на вашей машине.\nклассика: 16 картин и фото NASA в общественном достоянии (Хокусай,\n"
-        "Ван Гог, Фридрих, Earthrise, Уэбб...), скачиваются с Wikimedia\nCommons с файлом авторов. Всё ложится в ~/Pictures/Wallpapers.",
+        "Ван Гог, Фридрих, Earthrise, Уэбб...), скачиваются с Wikimedia\nCommons с файлом авторов.\n"
+        "побережье: 3 фото берега Средиземного моря от автора saltator.\nВсё ложится в ~/Pictures/Wallpapers.",
     "Cozette, the bitmap-style font the whole shell is set in.\nDownloaded from its GitHub release into ~/.local/share/fonts.":
         "Cozette — пиксельный шрифт, которым набрана вся оболочка.\nСкачивается из релиза на GitHub в ~/.local/share/fonts.",
     "Catppuccin's Frappé cursors (github.com/catppuccin/cursors): on every\ntheme change saltator picks the one nearest your colors. Downloaded\n"
@@ -73,7 +78,8 @@ EXACT = {
     # plan / pane
     "saltator theme": "тема saltator",
     "unchanged": "без изменений",
-    "6 generated + 16 classics": "6 сгенерированных + 16 классических",
+    "6 generated + 16 classics + 3 coast": "6 сгенерированных + 16 классических + 3 побережья",
+    "3 coast photos": "3 фото побережья",
     "6 generated": "6 сгенерированных",
     "16 classics": "16 классических",
     "none": "нет",

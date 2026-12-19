@@ -155,8 +155,8 @@ Then log in to Umbriel or Hyprland. saltator starts with it.
 
 ## Wallpapers
 
-saltator recolors any picture, so use your own. The installer can also set you up with two packs,
-straight in `~/Pictures/Wallpapers` (where the picker looks), named `saltator-*` and `classic-*`:
+saltator recolors any picture, so use your own. The installer can also set you up with three packs,
+straight in `~/Pictures/Wallpapers` (where the picker looks), named `saltator-*`, `classic-*` and `coast-*`:
 
 - **generated**: 6 original pictures drawn on your machine (ridges, contours, halftone, dunes...)
 - **classics**: 16 public-domain paintings and space photos, downloaded from
@@ -164,6 +164,8 @@ straight in `~/Pictures/Wallpapers` (where the picker looks), named `saltator-*`
   Hokusai, Van Gogh, Aivazovsky, Monet, Friedrich, Turner, Shishkin, Cole, Bierstadt, and NASA's
   Earthrise, Blue Marble, Pillars of Creation, Webb's Cosmic Cliffs and the Hubble Ultra Deep Field.
   The license is checked again at download time. The list is in `installer/classics.json`.
+- **coast**: 3 photos of the Mediterranean shore (cliffs over the beach, surf on the rocks, a sunset on
+  the sand), taken by saltator's author and shipped in `installer/coast`. Same license as saltator.
 
 ![classics, two-tone](docs/classics.jpg)
 

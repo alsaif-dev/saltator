@@ -16,6 +16,19 @@ STATE = f"{HOME}/.local/state/saltator"
 
 DEFAULT_HUE = 258
 
+
+def light_mode():
+    """settings > Wallpaper & colors > Mode: light flips the shell / terminal / apps palette (the wallpaper stays)"""
+    try:
+        with open(f"{SALTATOR}/settings.json") as f:
+            return json.load(f).get("light_mode") is True
+    except Exception:
+        return False
+
+
+LIGHT = light_mode()
+MODE = "light" if LIGHT else "dark"
+
 # the palettes (the user's swatches, then more in the same shape): dark, gray, six-step ramp
 # dark -> light, neutral. chosen with --hue <name>; they set every color. pastel ones first, then muted
 PALETTES = {
@@ -51,7 +64,7 @@ def matugen_conf():
 def run_matugen(what, check=False):
     """matugen's JSON on stdout. matugen 3.x (Fedora 45) has no --source-color-index: it takes the first
     color itself, so retry without it. stdin closed: never wait for an interactive pick"""
-    cmd = lambda w: ["matugen", *w, *matugen_conf(), "-m", "dark", "-t", "scheme-tonal-spot", "-j", "hex", "--dry-run"]
+    cmd = lambda w: ["matugen", *w, *matugen_conf(), "-m", MODE, "-t", "scheme-tonal-spot", "-j", "hex", "--dry-run"]
     r = subprocess.run(cmd(what), capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if r.returncode and "--source-color-index" in what:
         i = what.index("--source-color-index")
@@ -63,7 +76,7 @@ def run_matugen(what, check=False):
 
 def mcolor(v):
     """one color from matugen JSON: 4.x {"dark": {"color": "#.."}}, 3.x {"dark": "#.."}"""
-    d = v["dark"]
+    d = v[MODE]
     return d["color"] if isinstance(d, dict) else d
 
 
@@ -88,6 +101,15 @@ def named_palette(name):
     bg = shade(dark, k * 0.75)
     r, g, b = (int(ramp[4][i:i + 2], 16) / 255 for i in (1, 3, 5))
     h, l, s = colorsys.rgb_to_hls(r, g, b)
+    if LIGHT:
+        # the ramp's lightest steps are the paper, the dark swatch is the ink
+        ink = shade(dark, min(1.0, 0.3 / max(lum(dark), 0.01)))
+        return {
+            "bg": max(ramp[-1], neutral, key=lum), "bg_alt": ramp[-2], "outer": ramp[-3],
+            "mid": shade(ramp[1], 0.6), "dim": gray, "fg": ink, "bright": shade(ink, 0.6),
+            "w0": shade(dark, k * 1.1), "w1": ramp[2], "w2": bright,
+            "_h": round(h * 360), "_s": round(s * 100),
+        }
     return {
         "bg": bg,
         "bg_alt": shade(dark, k),
@@ -175,6 +197,14 @@ def palette(h):
     else:
         # purples/blues take saturation well, greens/teals look better muted
         sat = 48 if 215 <= h <= 330 else 30
+    if LIGHT:
+        return {
+            "bg": hsl(h, sat * 0.6, 93), "bg_alt": hsl(h, sat * 0.6, 87), "outer": hsl(h, sat * 0.6, 80),
+            "mid": hsl(h, sat * 0.9, 42), "dim": hsl(h, sat * 0.4, 52),
+            "fg": hsl(h, sat * 1.2, 30), "bright": hsl(h, sat * 1.2, 16),
+            "w0": hsl(h, sat, 22), "w1": hsl(h, sat * 0.85, 55), "w2": hsl(h, sat * 0.35, 94),
+            "_h": h, "_s": sat,
+        }
     return {
         "bg": hsl(h, sat, 14),
         "bg_alt": hsl(h, sat, 20),
@@ -198,6 +228,12 @@ def ansi(p):
     h, s = p["_h"], p["_s"]
     # muted hue-shifted accents so syntax stays readable without breaking the duotone look
     acc = lambda dh, l=72: hsl(h + dh, max(s * 0.4, 12) if s else 0, l)
+    if LIGHT:
+        # dark accents on the light background; black / white swap ends
+        return [
+            p["bright"], acc(-60, 38), acc(100, 32), acc(60, 34), acc(-20, 38), acc(30, 38), acc(150, 32), p["dim"],
+            p["mid"], acc(-60, 30), acc(100, 26), acc(60, 28), acc(-20, 30), acc(30, 30), acc(150, 26), p["bg_alt"],
+        ]
     return [
         p["bg_alt"], acc(-60), acc(100), acc(60), acc(-20), acc(30), acc(150), p["fg"],
         p["dim"], acc(-60, 80), acc(100, 80), acc(60, 80), acc(-20, 80), acc(30, 80), acc(150, 80), p["bright"],
@@ -212,6 +248,19 @@ def matugen_palette(path, source=None):
     c = {k: mcolor(v) for k, v in json.loads(out[out.index("{"):])["colors"].items()}
     r, g, b = (int(c["primary"][i:i + 2], 16) / 255 for i in (1, 3, 5))
     h, l, s = colorsys.rgb_to_hls(r, g, b)
+    if LIGHT:
+        return {
+            "bg": c["surface"], "bg_alt": c["surface_container_high"], "outer": c["surface_dim"],
+            "mid": c["secondary"], "dim": c["outline"], "fg": c["primary"], "bright": c["on_primary_container"],
+            "text": c["on_surface"],
+            "_h": round(h * 360), "_s": round(s * 100),
+            "_ansi": [
+                c["on_surface"], c["error"], c["tertiary"], c["secondary"],
+                c["primary"], c["on_tertiary_container"], c["on_secondary_container"], c["outline"],
+                c["on_surface_variant"], c["on_error_container"], c["on_tertiary_container"], c["on_secondary_container"],
+                c["on_primary_container"], c["tertiary"], c["secondary"], c["surface_container_highest"],
+            ],
+        }
     return {
         "bg": c["surface"],
         "bg_alt": c["surface_container_high"],
@@ -266,6 +315,35 @@ def duotone(src, p, out, size):
         "-combine", "-set", "colorspace", "HSL", "-colorspace", "sRGB",
         "-define", "png:compression-level=1", out,
     ], check=True)
+
+
+def wall_palette(p):
+    """what the duotone picture is tinted with: a chosen preset / hue tints with itself (_tint); matugen palettes
+    are vivid (their saturation would oversaturate the picture), so auto tints with saltator's ramp at their hue"""
+    if "_tint" in p:
+        return p["_tint"]
+    return palette(p["_h"]) if "_ansi" in p else p
+
+
+def picked(src, hue_arg):
+    """shell palette for a preset (violet, wine...) or a hue: the picture is tinted with the preset / hue itself,
+    the shell gets matugen's Material colors from that color, the same kind auto gives. gray stays gray.
+    returns (palette, matugen source color)"""
+    if hue_arg in PALETTES:
+        tint = named_palette(hue_arg)
+        source = PALETTES[hue_arg][2]    # the ramp's most colorful step: the preset's hue, clearly
+        r, g, b = (int(source[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        if colorsys.rgb_to_hls(r, g, b)[2] < 0.12:
+            return tint, ""              # a gray preset (ash): matugen would make it blue
+    else:
+        hue = resolve_hue(src, hue_arg)
+        tint = palette(hue)
+        if hue is None:
+            return tint, ""
+        source = hsl(hue, 60, 55)
+    p = matugen_palette(src, source)
+    p["_tint"] = tint
+    return p, source
 
 
 def resolve_hue(path, hue_arg):
@@ -520,16 +598,15 @@ def main():
         original = len(sys.argv) > 5 and sys.argv[5] == "original"
 
         def auto():
-            if original:
-                named = name_source(src)   # same as a real apply: the name color, else the image's
-                return matugen_palette(src, named[1] if named else None)
-            return palette(resolve_hue(src, "auto"))
+            # both styles: the image's own colors (the name color, else matugen's pick), like a real apply
+            named = name_source(src)
+            return matugen_palette(src, named[1] if named else None)
         a = auto()
-        p = named_palette(hue_arg) if hue_arg in PALETTES else a if hue_arg == "auto" else palette(resolve_hue(src, hue_arg))
+        p = a if hue_arg == "auto" else picked(src, hue_arg)[0]
         if original:
             subprocess.run(["magick", src + "[0]", "-resize", "960x540^", "-gravity", "center", "-extent", "960x540", out], check=True)
         else:
-            duotone(src, p, out, "960x540")
+            duotone(src, wall_palette(p), out, "960x540")
         ramp = lambda q: [q["bg_alt"], q["mid"], q["fg"], q["bright"]]
         print(json.dumps({"r": ramp(p), "auto": ramp(a)}))
         return
@@ -537,29 +614,25 @@ def main():
     style = sys.argv[3] if len(sys.argv) > 3 else "duotone"
     # source color for every matugen run of this theme (saltator matugen, apps.py); empty = from the image
     source = ""
-    if style == "original" and hue_arg == "auto":
-        # original wallpaper, no hue forced: use the image's real colors (the named one, if it has a name)
+    if hue_arg == "auto":
+        # no hue forced: the image's real colors (the named one, if it has a name), for both styles, so
+        # switching duotone / original never changes the shell; duotone tints the picture to that hue
         named = name_source(wall)
         source = named[1] if named else ""
         p = matugen_palette(wall, source or None)
         how = f"name color {source}" if source else "matugen"
         write(f"{STATE}/hue.resolved", f"auto -> wallpaper colors ({how}, primary {p['fg']})\n")
-    elif hue_arg in PALETTES:
-        # hand-picked palette: the saltator colors are exactly it; apps (matugen) follow its main color
-        p = named_palette(hue_arg)
-        source = p["fg"]
-        write(f"{STATE}/hue.resolved", f"{hue_arg} palette (fg {p['fg']})\n")
     else:
-        hue = resolve_hue(wall, hue_arg)
-        p = palette(hue)
-        write(f"{STATE}/hue.resolved", f"{hue_arg} -> {hue if hue is not None else 'gray'}\n")
+        # a preset or a hue: it tints the picture, the shell + apps get Material colors from it
+        p, source = picked(wall, hue_arg)
+        write(f"{STATE}/hue.resolved", f"{hue_arg} -> " + (f"source {source}, primary {p['fg']}" if source else "gray") + "\n")
     write(f"{STATE}/source.color", source)
 
     if style == "original":
         subprocess.run(["magick", wall + "[0]", "-resize", "1920x1080^", "-gravity", "center",
                         "-extent", "1920x1080", f"{STATE}/wall.png"], check=True)
     else:
-        duotone(wall, p, f"{STATE}/wall.png", "1920x1080")
+        duotone(wall, wall_palette(p), f"{STATE}/wall.png", "1920x1080")
 
     colors = {k: v for k, v in p.items() if not k.startswith("_")}
     write(f"{SALTATOR}/colors.json", json.dumps(colors, indent=2) + "\n")

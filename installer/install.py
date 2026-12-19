@@ -447,11 +447,13 @@ class App:
             Opt("sddm", "login", ["install", "skip"], 0 if sddm_on else 1, desc=(
                 "An SDDM theme that follows your wallpaper and colors.",
                 "Needs sudo once; it updates itself after that.")),
-            Opt("walls", "wallpapers", ["both", "generated", "classics", "skip"], 0, desc=(
+            Opt("walls", "wallpapers", ["all", "generated", "classics", "coast", "skip"], 0, desc=(
                 "generated: 6 original pictures made on your machine.",
                 "classics: 16 public-domain paintings and NASA photos (Hokusai,",
                 "Van Gogh, Friedrich, Earthrise, Webb...), downloaded from Wikimedia",
-                "Commons with a credits file. All go to ~/Pictures/Wallpapers.")),
+                "Commons with a credits file.",
+                "coast: 3 photos of the Mediterranean shore by saltator's author.",
+                "All go to ~/Pictures/Wallpapers.")),
             Opt("font", "font", ["install", "skip"], 0, desc=(
                 "Cozette, the bitmap-style font the whole shell is set in.",
                 "Downloaded from its GitHub release into ~/.local/share/fonts.")),
@@ -531,7 +533,7 @@ class App:
             if o.key == "packages":
                 state = "ok" if not miss else str(len(miss))
             else:
-                state = {"saltator's": "ours", "keep mine": "mine", "generated": "gen", "classics": "art", "include": "yes",
+                state = {"saltator's": "ours", "keep mine": "mine", "generated": "gen", "classics": "art", "coast": "sea", "include": "yes",
                          "install": "yes", "skip": "no", "fish + configs": "fish",
                          "configs only": "configs"}.get(o.choices[o.value], o.choices[o.value])
             rows.append((f"{i + 1:02d} {T(o.label)}", T(state), i))
@@ -573,7 +575,7 @@ class App:
                     ("compositor", self.opt("compositor").choices[self.opt("compositor").value]
                      + ("" if self.on("config") else ", your config kept")),
                     ("login", "saltator theme" if self.on("sddm") else "unchanged"),
-                    ("wallpapers", ["6 generated + 16 classics", "6 generated", "16 classics", "none"][self.opt("walls").value]),
+                    ("wallpapers", ["6 generated + 16 classics + 3 coast", "6 generated", "16 classics", "3 coast photos", "none"][self.opt("walls").value]),
                     ("font", "cozette" if self.on("font") else "skipped"),
                     ("cursor", "catppuccin, follows the colors" if self.on("cursor") else "yours"),
                     ("terminal", ["foot + fish + starship, fish as shell", "foot + fish + starship configs",
@@ -1326,7 +1328,15 @@ def screen_size():
 
 
 def ours(name):
-    return name.startswith(("saltator-", "classic-"))
+    return name.startswith(("saltator-", "classic-", "coast-"))
+
+
+def install_coast():
+    """the author's own photos, shipped in the repo (installer/coast), copied as they are"""
+    src = f"{REPO}/installer/coast"
+    for f in sorted(os.listdir(src)) if os.path.isdir(src) else []:
+        if f.endswith(".jpg") and not os.path.exists(f"{WALLS}/{f}"):
+            shutil.copy(f"{src}/{f}", f"{WALLS}/{f}")
 
 
 def move_old_walls():
@@ -1353,11 +1363,13 @@ def install_walls(app):
     os.makedirs(WALLS, exist_ok=True)
     move_old_walls()
     w, h = screen_size()
-    which = app.opt("walls").value          # 0 both, 1 generated, 2 classics
+    which = app.opt("walls").value          # 0 all, 1 generated, 2 classics, 3 coast
     if which in (0, 1):
         sh([sys.executable, "-I", f"{REPO}/installer/walls.py", WALLS, str(w), str(h)], stdout=subprocess.DEVNULL)
     if which in (0, 2):
         install_classics(w)
+    if which in (0, 3):
+        install_coast()
     n = sum(1 for f in os.listdir(WALLS) if ours(f) and not f.endswith(".md"))
     note(f"{n} saltator wallpapers in ~/Pictures/Wallpapers")
 
@@ -1444,7 +1456,7 @@ def do_install(app, clean=False):
         install_font()
     if app.on("cursor"):
         install_cursor()
-    if app.opt("walls").value != 3:
+    if app.opt("walls").value != 4:
         install_walls(app)
     first_theme()
     if app.on("sddm"):

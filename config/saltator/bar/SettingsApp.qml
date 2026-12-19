@@ -973,6 +973,24 @@ FloatingWindow {
                             }
                         }
                         SettingRow {
+                            title: "Mode"; desc: "dark or light shell, terminal and apps; the wallpaper stays as it is"
+                            tags: "light dark mode theme day night white"
+                            Repeater {
+                                model: ["dark", "light"]
+                                Block {
+                                    required property string modelData
+                                    text: modelData
+                                    on: (Theme.settings.light_mode === true) === (modelData === "light")
+                                    onClicked: {
+                                        if ((Theme.settings.light_mode === true) === (modelData === "light")) return;
+                                        Theme.set("light_mode", modelData === "light");
+                                        // after settings.json is written: gen.py reads light_mode from it
+                                        Quickshell.execDetached(["sh", "-c", "sleep 0.5; exec saltator theme"]);
+                                    }
+                                }
+                            }
+                        }
+                        SettingRow {
                             title: "Transition"; desc: "how a new wallpaper comes in; random picks a different one (and angle / spot) every time"
                             tags: "wallpaper animation change effect transfer wipe wave grow fade slide"
                             Choice {

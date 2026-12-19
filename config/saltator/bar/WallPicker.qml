@@ -83,7 +83,6 @@ PanelWindow {
         curStyle.reload();
         if (curSource.text().trim().startsWith(animDir + "/")) category = "animated";
         style = curStyle.text().trim() === "original" ? "original" : "duotone";
-        if (style === "original") hueIndex = 0;
         const h = hues.findIndex(x => x.name === curHue.text().trim());
         hueIndex = h >= 0 ? h : 0;
         selectCurrent();
@@ -107,11 +106,8 @@ PanelWindow {
         render.restart();
     }
     onHueChanged: if (visible) render.restart()
-    // original keeps the wallpaper's own colors, so default the hue to auto
-    onStyleChanged: {
-        if (style === "original") hueIndex = 0;
-        if (visible) render.restart();
-    }
+    // the hue stays when switching duotone / original: auto gives the same shell colors for both
+    onStyleChanged: if (visible) render.restart()
 
     // debounce so holding an arrow key doesn't spawn a render per step
     Timer { id: render; interval: 120; onTriggered: previewProc.start() }
