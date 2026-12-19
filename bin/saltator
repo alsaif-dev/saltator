@@ -416,7 +416,8 @@ try:
     cfg = json.load(open(os.path.expanduser("~/.config/saltator/settings.json")))
 except Exception:
     cfg = {}
-off = set(cfg.get("disabled_apps", []))
+# fastfetch: saltator writes its own (gen.py -> saltator.jsonc, config.jsonc links to it)
+off = set(cfg.get("disabled_apps", [])) | {"fastfetch"}
 on = cfg.get("matugen", True)
 print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") and a["id"] not in off))')
             echo "apps: $apps"
