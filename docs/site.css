@@ -1,0 +1,129 @@
+/* saltator site: the shell's own look. square, bordered, set in Cozette, colored by one palette
+   (site.js writes the --vars from saltator's real preset colors) */
+@font-face { font-family: Cozette; src: url(fonts/CozetteVector.ttf) format("truetype"); }
+@font-face { font-family: Cozette; src: url(fonts/CozetteVectorBold.ttf) format("truetype"); font-weight: bold; }
+
+:root {
+  /* wine, dark: what shows before site.js runs */
+  --bg: #191113; --bg-alt: #31282a; --outer: #140c0e; --mid: #e3bdc5; --dim: #9e8c90;
+  --fg: #ffb1c5; --bright: #ffd9e1; --text: #efdfe1;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 64px; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.6 Cozette, ui-monospace, monospace; overflow-x: clip;
+  transition: background .3s, color .3s;
+}
+a { color: var(--fg); text-decoration: none; }
+a:hover { color: var(--bright); text-decoration: underline; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
+img { display: block; max-width: 100%; height: auto; }
+.duo { filter: url(#duo); }
+h1, h2, h3 { margin: 0; font-weight: bold; line-height: 1.05; }
+h2 { font-size: 13px; letter-spacing: .3em; color: var(--mid); margin-bottom: 18px; font-weight: normal; }
+h2.sub { margin-top: 48px; }
+h3 { font-size: 16px; color: var(--bright); margin-bottom: 10px; }
+code, pre { font-family: inherit; }
+pre { overflow-x: auto; margin: 0 0 16px; padding: 12px 14px; background: var(--bg-alt); color: var(--bright); }
+
+/* ---- the bar: like saltator's own, a strip with workspace numbers */
+.bar {
+  position: sticky; top: 0; z-index: 9; display: flex; align-items: center; gap: 18px;
+  padding: 0 16px; height: 34px; background: var(--outer); border-bottom: 2px solid var(--fg);
+  font-size: 13px; white-space: nowrap; overflow-x: auto;
+}
+.brand { background: var(--fg); color: var(--bg); padding: 1px 8px; font-weight: bold; }
+.brand:hover { color: var(--bg); text-decoration: none; }
+.bar nav { display: flex; gap: 16px; }
+.bar nav a { color: var(--text); }
+.bar nav b { color: var(--fg); }
+.bar .right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.pal-name { color: var(--dim); }
+.clock { color: var(--fg); }
+
+/* ---- blocks: saltator's buttons, inverted when on */
+.blk {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 2px 10px;
+  font: inherit; font-size: 13px; color: var(--fg); background: transparent; border: 2px solid var(--fg);
+  cursor: pointer; white-space: nowrap;
+}
+.blk:hover { background: var(--bg-alt); color: var(--bright); text-decoration: none; }
+.blk.on { background: var(--fg); color: var(--bg); }
+.blk.on:hover { background: var(--bright); color: var(--bg); }
+.blk.big { min-height: 44px; padding: 6px 20px; font-size: 16px; }
+.bar .blk { min-height: 22px; padding: 0 8px; border-width: 1px; }
+
+/* ---- cards: outer rim, then the bordered box (like the desktop cards) */
+.card { position: relative; background: var(--bg); border: 2px solid var(--fg); box-shadow: 0 0 0 2px var(--outer); padding: 20px; }
+
+main, .foot { max-width: 1240px; margin: 0 auto; padding: 0 16px; }
+.band { padding: 56px 0 0; }
+
+/* ---- hero */
+.hero { display: grid; justify-items: center; text-align: center; padding: 40px 0 0; gap: 16px; }
+.bird { width: 96px; image-rendering: pixelated; }
+.hero h1 { font-size: clamp(52px, 11vw, 104px); color: var(--bright); letter-spacing: .04em; }
+.tag { margin: 0; font-size: 18px; color: var(--mid); max-width: 34ch; }
+.cmd { display: flex; gap: 12px; align-items: center; padding: 10px 10px 10px 16px; width: min(100%, 760px); text-align: left; }
+.cmd code { flex: 1; color: var(--bright); font-size: 14px; overflow-wrap: anywhere; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.help { margin: 0; color: var(--dim); font-size: 13px; }
+
+/* ---- the picture + palette chips */
+.shot { padding: 14px; }
+.shot img { width: 100%; }
+.chips { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 22px; }
+.chiprow { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { gap: 8px; min-height: 36px; }
+.chip i { width: 12px; height: 12px; display: inline-block; border: 1px solid var(--outer); }
+.note { color: var(--dim); font-size: 13px; max-width: 70ch; }
+
+/* ---- grids of cards */
+.grid { display: grid; gap: 18px; }
+.five { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.three { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.tile { display: block; color: var(--text); }
+.tile:hover { text-decoration: none; background: var(--bg-alt); }
+.tile b { display: block; font-size: 20px; color: var(--bright); margin-bottom: 6px; }
+.tile .st { display: inline-block; font-size: 13px; padding: 0 6px; margin-bottom: 8px; background: var(--fg); color: var(--bg); }
+.tile .st.dim { background: transparent; color: var(--dim); border: 1px solid var(--dim); }
+.tile p { margin: 0; font-size: 14px; color: var(--mid); }
+.feat h3 { display: flex; justify-content: space-between; gap: 8px; }
+.feat h3 kbd { font: inherit; font-size: 13px; color: var(--dim); font-weight: normal; }
+.feat p { margin: 0; font-size: 15px; }
+
+/* ---- gallery: a native scroller, one screen per snap */
+.track { display: flex; gap: 18px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 4px 14px; }
+.track figure { flex: 0 0 100%; scroll-snap-align: center; margin: 0; }
+.track figcaption { margin-top: 10px; color: var(--mid); font-size: 14px; }
+.gallery .row { justify-content: flex-start; margin-top: 8px; }
+.count { color: var(--dim); font-size: 13px; min-width: 5ch; text-align: center; }
+
+/* ---- install */
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 3ch 11ch 1fr; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--bg-alt); font-size: 14px; }
+.steps li::before { content: counter(s, decimal-leading-zero); color: var(--dim); }
+.steps b { color: var(--fg); font-weight: normal; }
+.steps li:last-child { border: 0; }
+.tui { margin: 28px auto 0; width: min(100%, 788px); border: 2px solid var(--fg); box-shadow: 0 0 0 2px var(--outer); }
+
+/* ---- footer */
+.foot { padding-bottom: 40px; margin-top: 88px; border-top: 2px solid var(--fg); }
+.foot .grid { padding-top: 32px; }
+.foot a { display: block; padding: 3px 0; }
+.foot h3 { color: var(--mid); font-weight: normal; font-size: 13px; letter-spacing: .3em; text-transform: uppercase; }
+.end { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 13px; margin-top: 40px; }
+.end img { image-rendering: pixelated; }
+
+@media (max-width: 640px) {
+  .bar nav { display: none; }
+  .steps li { grid-template-columns: 3ch 1fr; }
+  .steps li span { grid-column: 2; color: var(--dim); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  body { transition: none; }
+}
