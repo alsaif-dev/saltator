@@ -63,6 +63,32 @@ FloatingWindow {
     property bool dirty: false     // app colors changed since last apply
     readonly property string apptheme: Theme.home + "/.local/share/serpantinum/src/scripts/theming/apptheme.py"
 
+    // ---- lock screen (~/.config/saltator/lock.json, shared with `saltator lock edit`); same defaults as lock/shell.qml
+    property var lockSaved: null
+    FileView {
+        id: lockFile
+        path: Theme.home + "/.config/saltator/lock.json"
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: { try { const j = JSON.parse(text()); if (j && Array.isArray(j.widgets)) app.lockSaved = j; } catch (e) {} }
+    }
+    readonly property var lock: Object.assign({
+        blur1: Math.min(100, (Theme.settings.lock_blur_strength ?? 65) + 40),
+        blur2: Theme.settings.lock_blur_strength ?? 65,
+        dim1: 25, dim2: 40, steps: true, back: 20, grid: true,
+        widgets: [
+            { id: "clock", key: "clock", x: 0.5, y: 0.4, s: 9 },
+            { id: "date", key: "date", x: 0.5, y: 0.49, s: 1 },
+        ].concat(Theme.settings.lock_media === false ? [] : [{ id: "media", key: "media", x: 0.5, y: 0.6, s: 4 }])
+         .concat([{ id: "hint", key: "hint", x: 0.5, y: 0.955, s: 1 }])
+    }, lockSaved ?? {})
+    function lockSet(p) {
+        const next = Object.assign({}, lock, p);
+        lockSaved = next;
+        lockFile.setText(JSON.stringify(next, null, 1) + "\n");
+    }
+
     FileView {
         id: styleFile
         path: Theme.home + "/.local/state/saltator/style"
@@ -1142,49 +1168,83 @@ FloatingWindow {
                             Block { text: "preview"; onClicked: Quickshell.execDetached(["saltator", "lock", "preview"]) }
                             Block { text: "lock"; onClicked: { Theme.settingsOpen = false; Quickshell.execDetached(["saltator", "lock"]); } }
                         }
-                        Hint { raw: "preview shows the lock screen without locking; any key or click closes it." }
+                        SettingRow {
+                            visible: matched && app.lock.steps !== false
+                            title: "Layout"; desc: "add, drag and resize the widgets of step 1, on your wallpaper (G = grid)"
+                            tags: "lock screen widgets edit customize move position grid add size"
+                            Block {
+                                text: "EDIT"
+                                on: true
+                                onClicked: { Theme.settingsOpen = false; Quickshell.execDetached(["saltator", "lock", "edit", Theme.output || (Quickshell.screens[0]?.name ?? "")]); }
+                            }
+                        }
+                        Hint { raw: "two steps: wallpaper + your widgets, then any key or click shows the time and the password field. preview shows it without locking." }
+                        SettingRow {
+                            title: "Widgets step"; desc: "off = straight to the time + password, like before"
+                            tags: "lock screen two steps widgets"
+                            Block { width: 56; text: app.lock.steps !== false ? "ON" : "OFF"; on: app.lock.steps !== false; onClicked: app.lockSet({ steps: app.lock.steps === false }) }
+                        }
                         SettingRow {
                             title: "Blurred wallpaper"; desc: "current wallpaper, blurred and dimmed; off = plain background"
                             Toggle { key: "lock_blur" }
                         }
-                        SettingRow {
-                            id: blurRow
-                            readonly property int strength: Theme.settings.lock_blur_strength ?? 65
-                            title: "Blur strength"; desc: "0% = sharp wallpaper, 100% = only soft color left. press preview to see it"
-                            GradText {
-                                width: 44
-                                anchors.verticalCenter: parent.verticalCenter
-                                horizontalAlignment: Text.AlignRight
-                                raw: blurRow.strength + "%"
-                                font.family: Theme.font; font.pixelSize: 13; color: Theme.c.bright
-                            }
-                            // meter cells are bg_alt like the row, so it sits on a bg strip
-                            Rectangle {
-                                width: 228; height: 22
-                                anchors.verticalCenter: parent.verticalCenter
-                                color: Theme.c.bg
-                                Meter {
-                                    anchors.fill: parent
-                                    anchors.margins: 4
-                                    cells: 20
-                                    muted: Theme.settings.lock_blur === false
-                                    value: blurRow.strength / 100
-                                    onMoved: v => {
-                                        const pct = Math.round(v * 100);
-                                        if (pct !== (Theme.settings.lock_blur_strength ?? 65)) Theme.set("lock_blur_strength", pct);
+                        // blur + darkness of both steps
+                        Repeater {
+                            model: [["Step 1 blur", "blur1", "widgets step: 0% = sharp wallpaper"], ["Step 1 darker", "dim1", "widgets step: how much the wallpaper is darkened"],
+                                ["Step 2 blur", "blur2", "password step: 100% = only soft color left"], ["Step 2 darker", "dim2", "password step: how much the wallpaper is darkened"]]
+                            SettingRow {
+                                id: lockMeter
+                                required property var modelData
+                                readonly property int value: app.lock[modelData[1]] ?? 0
+                                visible: matched && (app.lock.steps !== false || modelData[1].endsWith("2"))
+                                title: modelData[0]; desc: modelData[2]
+                                tags: "lock screen blur dim dark step"
+                                GradText {
+                                    width: 44
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    horizontalAlignment: Text.AlignRight
+                                    raw: lockMeter.value + "%"
+                                    font.family: Theme.font; font.pixelSize: 13; color: Theme.c.bright
+                                }
+                                // meter cells are bg_alt like the row, so it sits on a bg strip
+                                Rectangle {
+                                    width: 228; height: 22
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Theme.c.bg
+                                    Meter {
+                                        anchors.fill: parent
+                                        anchors.margins: 4
+                                        cells: 20
+                                        muted: Theme.settings.lock_blur === false
+                                        value: lockMeter.value / 100
+                                        onMoved: v => {
+                                            const pct = Math.round(v * 100);
+                                            if (pct !== lockMeter.value) app.lockSet({ [lockMeter.modelData[1]]: pct });
+                                        }
                                     }
                                 }
                             }
-                            Block { text: "preview"; onClicked: Quickshell.execDetached(["saltator", "lock", "preview"]) }
                         }
                         SettingRow {
-                            title: "Now playing"; desc: "track and play/pause/skip under the password field"
-                            Toggle { key: "lock_media" }
+                            visible: matched && app.lock.steps !== false
+                            title: "Back to widgets after"; desc: "with nothing typed, the password step goes back to the widgets"
+                            tags: "lock screen step timeout idle"
+                            Repeater {
+                                model: [10, 20, 30, 60, 0]
+                                Block {
+                                    required property int modelData
+                                    width: 56
+                                    text: modelData ? modelData + "s" : "never"
+                                    on: (app.lock.back ?? 20) === modelData
+                                    onClicked: app.lockSet({ back: modelData })
+                                }
+                            }
                         }
                         SettingRow {
                             title: "Seconds"; desc: "same switch as the bar clock"
                             Toggle { key: "clock_seconds"; fallback: false }
                         }
+
 
                         Item { width: 1; height: 8 }
                         Heading { raw: "WHEN IDLE" }

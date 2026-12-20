@@ -125,7 +125,7 @@ Scope {
     // mpris position isn't pushed; poll it while something on the desktop shows it
     Timer {
         interval: 250
-        running: !!win.player?.isPlaying && (Theme.desk("lyrics") || Theme.desk("media"))
+        running: !!win.player?.isPlaying && (Theme.desk("lyrics") || Theme.desk("media") || Theme.desk("disc"))
         repeat: true
         triggeredOnStart: true
         onTriggered: { win.player.positionChanged(); win.pos = win.player.position; }
@@ -213,7 +213,7 @@ Scope {
             }
             const est = { clock: 140, calendar: 182, stats: 128, batteries: 120, media: 165, lyrics: 302, cava: 162, text: 80, activity: 190 };
             const y = [40, 40];
-            Theme.setDeskList(Theme.deskList.map(w => {
+            Theme.set("desktop_widgets", Theme.deskList.map(w => {
                 const out = Object.assign({}, w, { y: y[w.ax] });
                 y[w.ax] += (heights[w.id] ?? est[w.key] ?? 120) + 14;
                 return out;

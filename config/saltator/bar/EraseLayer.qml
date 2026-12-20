@@ -1,0 +1,87 @@
+// the erased parts of a desktop card: no GPU, so no real holes. The strokes are filled with the wallpaper that
+// is behind the card, pixel for pixel. Lives inside DeskWidget, over the card
+import QtQuick
+
+Item {
+    id: lay
+
+    property var strokes: []        // [{on: erase / bring back, r, p: [x, y, x, y...], b: [w, h]}] in unscaled card pixels
+    property var now: null          // the stroke being painted in the editor
+    property real ox: 0             // the card's top-left on the screen
+    property real oy: 0
+    property real k: 1              // the card's scale, undone here so the wallpaper stays 1:1
+    property real screenW: 1920
+    property real screenH: 1080
+    property bool dim: false        // the editor darkens its wallpaper
+    property bool stretch: false    // the card's content stretches with its box (bare clock): so do the strokes
+    readonly property int m: 4      // outlines stick out a little
+
+    Canvas {
+        id: c
+        readonly property string src: "file://" + Theme.home + "/.local/state/saltator/wall.png?" + Theme.wallRev
+        property string held: ""
+        readonly property real px0: Math.floor(lay.ox) - lay.m
+        readonly property real py0: Math.floor(lay.oy) - lay.m
+        x: (px0 - lay.ox) / lay.k
+        y: (py0 - lay.oy) / lay.k
+        width: Math.ceil(lay.width * lay.k) + 2 * lay.m + 1
+        height: Math.ceil(lay.height * lay.k) + 2 * lay.m + 1
+        scale: 1 / lay.k
+        transformOrigin: Item.TopLeft
+
+        function grab() {
+            if (held && held !== src) unloadImage(held);
+            held = src;
+            loadImage(src);
+            requestPaint();
+        }
+        onSrcChanged: if (available) grab()
+        onAvailableChanged: if (available) grab()
+        onImageLoaded: requestPaint()
+        onPx0Changed: requestPaint()
+        onPy0Changed: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        Connections {
+            target: lay
+            function onStrokesChanged() { c.requestPaint(); }
+            function onNowChanged() { c.requestPaint(); }
+            function onKChanged() { c.requestPaint(); }
+        }
+
+        onPaint: {
+            const g = getContext("2d");
+            g.reset();
+            if (!isImageLoaded(src)) return;
+            g.lineCap = "round";
+            g.lineJoin = "round";
+            g.fillStyle = g.strokeStyle = "#000000";
+            const dx = lay.ox - px0, dy = lay.oy - py0;
+            for (const s of lay.now ? lay.strokes.concat([lay.now]) : lay.strokes) {
+                const fx = lay.k * (lay.stretch && s.b ? lay.width / s.b[0] : 1);
+                const fy = lay.k * (lay.stretch && s.b ? lay.height / s.b[1] : 1);
+                const r = s.r * Math.sqrt(fx * fy);
+                g.globalCompositeOperation = s.on ? "source-over" : "destination-out";
+                g.beginPath();
+                g.arc(dx + s.p[0] * fx, dy + s.p[1] * fy, r, 0, 2 * Math.PI);
+                g.fill();
+                if (s.p.length < 4) continue;
+                g.lineWidth = 2 * r;
+                g.beginPath();
+                g.moveTo(dx + s.p[0] * fx, dy + s.p[1] * fy);
+                for (let i = 2; i < s.p.length; i += 2) g.lineTo(dx + s.p[i] * fx, dy + s.p[i + 1] * fy);
+                g.stroke();
+            }
+            // wall.png is always 1920x1080, shown covering the screen
+            const f = Math.max(lay.screenW / 1920, lay.screenH / 1080), w = 1920 * f, h = 1080 * f;
+            g.globalCompositeOperation = "source-in";
+            g.drawImage(src, (lay.screenW - w) / 2 - px0, (lay.screenH - h) / 2 - py0, w, h);
+            if (lay.dim) {
+                g.globalCompositeOperation = "source-atop";
+                g.globalAlpha = 0.35;
+                g.fillStyle = String(Theme.c.outer);
+                g.fillRect(0, 0, width, height);
+            }
+        }
+    }
+}

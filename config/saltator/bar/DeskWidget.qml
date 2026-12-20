@@ -14,6 +14,8 @@ Item {
     readonly property string key: inst.key ?? ""
     readonly property bool frame: inst.frame ?? true
     readonly property int h: inst.h ? Math.max(inst.h, Theme.deskInfo(key).minH ?? 0) : (Theme.deskInfo(key).h ?? 0)
+    // bare clocks: only the time itself
+    readonly property bool bare: inst.bare ?? false
     // cards with nothing to show (no player, no lyrics) hide; the editor keeps a placeholder
     readonly property bool shown: !!loader.item && loader.item.shown
 
@@ -28,7 +30,26 @@ Item {
     Loader {
         id: loader
         width: parent.width
-        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity, guestbook: cGuestbook, weather: cWeather })[dw.key] ?? null
+        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity, guestbook: cGuestbook, weather: cWeather,
+            blobclock: cBlobClock, disc: cDisc })[dw.key] ?? null
+    }
+
+    // erased parts (editor > erase)
+    property real originX: x
+    property real originY: y
+    property var strokeNow: null
+    Loader {
+        active: !Theme.wallMoves && (!!dw.inst.erase?.length || !!dw.strokeNow)
+        sourceComponent: EraseLayer {
+            width: dw.width; height: dw.height
+            strokes: dw.inst.erase ?? []
+            now: dw.strokeNow
+            ox: dw.originX; oy: dw.originY
+            k: dw.scale
+            screenW: dw.ctx.modelData.width; screenH: dw.ctx.modelData.height
+            dim: dw.editing
+            stretch: dw.bare && dw.key === "clock"
+        }
     }
 
     // 9x9 pixel weather icons: # = fg (cloud, sun body), b = bright (rays, drops, flakes, bolt)
@@ -178,7 +199,16 @@ Item {
             readonly property real px: availH > 0
                 ? Math.max(16, Math.min((availH - 24) / 1.2, (width - 2 * pad) / 3.6))
                 : 64
+            // bare: digits stretched over the whole box, the editor's slider makes them see-through
+            TallTime {
+                visible: dw.bare
+                width: parent.width
+                height: clockCard.availH > 0 ? clockCard.availH : Math.round(width * 0.45)
+                opacity: Math.max(0.1, dw.bg)
+                time: Theme.fmt(ctx.now, "HH:mm")
+            }
             GradText {
+                visible: !dw.bare
                 raw: Theme.fmt(ctx.now, "HH:mm")
                 font.family: Theme.font
                 // whole multiples of cozette's 13px grid stay crisp
@@ -194,6 +224,7 @@ Item {
                 }
             }
             GradText {
+                visible: !dw.bare
                 raw: Theme.fmt(ctx.now, "dddd  dd MMMM yyyy").toUpperCase()
                 font.family: Theme.font
                 font.pixelSize: 13
@@ -202,7 +233,7 @@ Item {
             }
             // next timers / reminders (click the clock to manage them)
             Repeater {
-                model: Agenda.running.slice(0, 3)
+                model: dw.bare ? [] : Agenda.running.slice(0, 3)
                 GradText {
                     required property var modelData
                     width: parent.width
@@ -212,7 +243,7 @@ Item {
                 }
             }
             GradText {
-                visible: Agenda.rung.length > 0
+                visible: Agenda.rung.length > 0 && !dw.bare
                 raw: "⏰ " + Agenda.rung.map(i => i.text).join(", ")
                 width: parent.width
                 elide: Text.ElideRight
@@ -490,6 +521,8 @@ Item {
 
             Item {
                 id: lyrBox
+                // see-through card: every letter gets a dark outline and sung lines stay light, so it reads on any wallpaper
+                readonly property bool clear: !dw.frame || dw.bg < 0.6
                 width: parent.width
                 height: lyrCard.availH > 0 ? lyrCard.availH : 270
                 clip: true
@@ -498,13 +531,15 @@ Item {
                     visible: ctx.lyrics.length === 0
                     anchors.centerIn: parent
                     raw: ctx.player?.trackTitle ? "looking up lyrics..." : "lyrics"
-                    font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
+                    font.family: Theme.font; font.pixelSize: 13; color: lyrBox.clear ? (Theme.c.text ?? Theme.c.bright) : Theme.c.dim
+                    style: lyrBox.clear ? Text.Outline : Text.Normal
+                    styleColor: Theme.c.outer
                 }
 
                 Column {
                     id: lyrCol
                     width: parent.width
-                    spacing: 2
+                    spacing: lyrBox.clear ? 6 : 2
                     readonly property Item cur: ctx.lyricIndex >= 0 ? lyrRep.itemAt(ctx.lyricIndex) : null
                     y: cur ? Math.round(lyrBox.height / 2 - cur.y - cur.height / 2) : 0
                     Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
@@ -523,27 +558,17 @@ Item {
                             font.family: Theme.font
                             font.pixelSize: 13
                             font.bold: current
-                            color: current ? Theme.c.bright : index < ctx.lyricIndex ? Theme.c.dim : Theme.c.fg
+                            // fg comes from the wallpaper and melts into it, so see-through lines use the near-white text color
+                            color: current ? Theme.c.bright : lyrBox.clear ? (Theme.c.text ?? Theme.c.bright) : index < ctx.lyricIndex ? Theme.c.dim : Theme.c.fg
+                            // one color for the waiting lines there, the fade to white gets lost in a busy picture
+                            grad: current || !lyrBox.clear
+                            style: lyrBox.clear ? Text.Outline : Text.Normal
+                            styleColor: Theme.c.outer
+                            // lines fade by themselves toward the card's edges (works without a background too)
+                            readonly property real mid: lyrCol.y + y + height / 2
+                            opacity: Math.max(0, Math.min(1, (Math.min(mid, lyrBox.height - mid) - 4) / 60))
+                                * (current ? 1 : lyrBox.clear ? (index < ctx.lyricIndex ? 0.7 : 0.95) : 1)
                         }
-                    }
-                }
-
-                // fade lines in and out at the edges instead of cutting them
-                Rectangle {
-                    width: parent.width; height: 24
-                    opacity: dw.frame ? dw.bg : 0
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: Theme.c.bg }
-                        GradientStop { position: 1; color: "transparent" }
-                    }
-                }
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width; height: 24
-                    opacity: dw.frame ? dw.bg : 0
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: "transparent" }
-                        GradientStop { position: 1; color: Theme.c.bg }
                     }
                 }
             }
@@ -1007,6 +1032,173 @@ Item {
                         }
                     }
                     GradText { raw: " more"; font.family: Theme.font; font.pixelSize: 13; color: Theme.c.mid }
+                }
+            }
+        }
+    }
+
+    // ---- blob clock: two fat hands and a dot for the seconds, click for timers
+    Component {
+        id: cBlobClock
+        Card {
+            id: blobCard
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            clickable: true
+            onClicked: Theme.toggle("timer", ctx.modelData.name)
+            PixBlob {
+                readonly property int side: Math.floor((blobCard.availH > 0 ? Math.min(blobCard.availH, parent.width) : parent.width) / 4) * 4
+                function hand(turn, len, w, color) {
+                    const a = turn * 2 * Math.PI;
+                    return { x0: 0, y0: 0, x1: Math.sin(a) * len, y1: -Math.cos(a) * len, w: w, color: color };
+                }
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: side; height: side
+                px: 4
+                fill: dw.bare ? "transparent" : Theme.c.bg
+                opacity: dw.bare ? Math.max(0.1, dw.bg) : 1
+                segs: {
+                    const h = ctx.now.getHours(), m = ctx.now.getMinutes(), s = ctx.now.getSeconds();
+                    const sec = s / 60 * 2 * Math.PI, sx = Math.sin(sec) * 0.74, sy = -Math.cos(sec) * 0.74;
+                    // no face behind them: marks at 12 / 3 / 6 / 9 say which way is up
+                    const marks = dw.bare ? [0, 1, 2, 3].map(i => {
+                        const x = Math.sin(i * Math.PI / 2) * 0.8, y = -Math.cos(i * Math.PI / 2) * 0.8;
+                        return { x0: x, y0: y, x1: x, y1: y, w: 0.05, color: Theme.c.bright };
+                    }) : [];
+                    return [
+                        ...marks,
+                        hand((h % 12 + m / 60) / 12, 0.34, 0.08, Theme.c.fg),
+                        hand((m + s / 60) / 60, 0.58, 0.06, Theme.c.bright),
+                        { x0: sx, y0: sy, x1: sx, y1: sy, w: 0.07, color: Theme.c.mid },
+                    ];
+                }
+            }
+        }
+    }
+
+    // ---- disc: the cover as a round spinning record in a thick frame: rim, progress ring, gap;
+    // click = play / pause, scroll = skip
+    Component {
+        id: cDisc
+        Card {
+            id: disc
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            shown: ctx.player !== null && !!ctx.player.trackTitle
+            readonly property int side: Math.floor(Math.max(60, Math.min(width - 2 * pad, availH > 0 ? availH : 9999)) / 2) * 2
+            // the frame grows with the disc
+            readonly property int rim: Math.max(3, Math.round(side * 0.02))
+            readonly property int band: Math.max(8, Math.round(side * 0.055))      // progress ring
+            readonly property int gap: Math.max(4, Math.round(side * 0.025))
+            readonly property real ringR: side / 2 - rim - band / 2
+            // firefox often drops the cover (paused, after a seek): use the youtube thumbnail of the same video then
+            readonly property string art: {
+                if (ctx.player?.trackArtUrl) return ctx.player.trackArtUrl;
+                const m = String(ctx.player?.metadata?.["xesam:url"] ?? "").match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/);
+                return m ? "https://i.ytimg.com/vi/" + m[1] + "/mqdefault.jpg" : "";
+            }
+            Item {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: disc.side; height: disc.side
+                Canvas {
+                    id: ringC
+                    anchors.fill: parent
+                    readonly property int steps: ctx.player && ctx.player.length > 0
+                        ? Math.round(Math.max(0, Math.min(1, ctx.pos / ctx.player.length)) * 240) : 0
+                    readonly property color tint: Theme.c.fg
+                    onStepsChanged: requestPaint()
+                    onTintChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onPaint: {
+                        const g = getContext("2d"), R = width / 2, top = -Math.PI / 2;
+                        g.clearRect(0, 0, width, height);
+                        g.fillStyle = String(Theme.c.outer);
+                        g.beginPath(); g.arc(R, R, R, 0, 2 * Math.PI); g.fill();
+                        g.lineWidth = disc.band;
+                        g.strokeStyle = String(Theme.c.bg_alt);
+                        g.beginPath(); g.arc(R, R, disc.ringR, 0, 2 * Math.PI); g.stroke();
+                        // theme color -> white along the ring, like the meters
+                        for (let i = 0; i < 24 && i * 10 < steps; i++) {
+                            g.strokeStyle = String(Theme.barGrad ? Theme.shade(Theme.c.fg, i / 23) : Theme.c.fg);
+                            g.beginPath();
+                            // a hair of overlap, or the joints show
+                            g.arc(R, R, disc.ringR, top + i / 24 * 2 * Math.PI - (i ? 0.02 : 0), top + Math.min(steps, (i + 1) * 10) / 240 * 2 * Math.PI);
+                            g.stroke();
+                        }
+                    }
+                }
+                Image {
+                    // only for the size: Canvas draws web covers just from its own loadImage
+                    id: cover
+                    visible: false
+                    source: disc.art
+                    asynchronous: true
+                    onStatusChanged: record.requestPaint()
+                }
+                Canvas {
+                    id: record
+                    readonly property string art: disc.art
+                    property bool ready: false
+                    property string held: ""
+                    function grab() {
+                        if (held) unloadImage(held);
+                        held = art;
+                        ready = false;
+                        if (art) { loadImage(art); ready = isImageLoaded(art); }
+                        requestPaint();
+                    }
+                    onArtChanged: if (available) grab()
+                    onAvailableChanged: if (available) grab()
+                    onImageLoaded: { ready = !!art && isImageLoaded(art); requestPaint(); }
+                    anchors.centerIn: parent
+                    width: disc.side - 2 * (disc.rim + disc.band + disc.gap); height: width
+                    readonly property color tint: Theme.c.fg
+                    onTintChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onPaint: {
+                        const g = getContext("2d"), R = width / 2;
+                        const dot = (r, c) => { g.fillStyle = String(c); g.beginPath(); g.arc(R, R, r, 0, 2 * Math.PI); g.fill(); };
+                        g.clearRect(0, 0, width, height);
+                        if (ready && cover.status === Image.Ready && cover.implicitWidth > 0) {
+                            const s = Math.min(cover.implicitWidth, cover.implicitHeight);
+                            g.save();
+                            g.beginPath(); g.arc(R, R, R, 0, 2 * Math.PI); g.clip();
+                            g.drawImage(art, (cover.implicitWidth - s) / 2, (cover.implicitHeight - s) / 2, s, s, 0, 0, width, height);
+                            g.restore();
+                        } else {
+                            // no cover: a plain record with a mark, so the spin still shows
+                            dot(R, Theme.c.bg_alt);
+                            g.fillStyle = String(Theme.c.fg);
+                            g.fillRect(R - 3, R * 0.15, 6, R * 0.3);
+                        }
+                        dot(R * 0.14, Theme.c.outer);
+                        dot(R * 0.05, Theme.c.fg);
+                    }
+                    // 10 steps a second: choppy on purpose, and cheap without a GPU
+                    Timer {
+                        interval: 100
+                        repeat: true
+                        running: !!ctx.player?.isPlaying && disc.shown && dw.visible
+                        onTriggered: record.rotation = (record.rotation + 4) % 360
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: !dw.editing
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: if (ctx.player?.canTogglePlaying) ctx.player.togglePlaying()
+                    // one skip per flick, not one per wheel event
+                    onWheel: w => {
+                        if (skipWait.running) return;
+                        skipWait.start();
+                        if (w.angleDelta.y > 0) { if (ctx.player?.canGoPrevious) ctx.player.previous(); }
+                        else if (ctx.player?.canGoNext) ctx.player.next();
+                    }
+                    Timer { id: skipWait; interval: 500 }
                 }
             }
         }

@@ -27,6 +27,10 @@ PanelWindow {
     property string selected: ""
     property string addCat: ""          // category whose add list is open
     property bool confirmReset: false
+    property string brush: ""           // "" / "erase" / "restore": painting on the selected card
+    property int brushR: 14
+    onSelectedChanged: brush = ""
+    function undoErase() { if (sel?.erase?.length) Theme.editDesk(selected, { erase: sel.erase.slice(0, -1) }); }
     readonly property bool snap: Theme.settings.desk_grid ?? true
     readonly property int step: 20
     readonly property var sel: selected ? ctx.inst(selected) : null
@@ -65,16 +69,21 @@ PanelWindow {
         selected = Theme.addDesk(info.key, Object.assign({ out: modelData.name, x: x, y: y }, info.preset || {}));
         addCat = "";
     }
-    function toFront(id) {
-        const list = Theme.deskList;
-        const w = list.find(d => d.id === id);
-        if (w) Theme.setDeskList(list.filter(d => d.id !== id).concat([w]));
+    // later in the list = drawn over the others
+    function toFront(id) { restack(id, true); }
+    function toBack(id) { restack(id, false); }
+    function restack(id, front) {
+        const w = Theme.deskList.find(d => d.id === id);
+        if (!w) return;
+        const rest = Theme.deskList.filter(d => d.id !== id);
+        Theme.setDeskList(front ? rest.concat([w]) : [w].concat(rest));
     }
 
     // bordered box like the popups
     component Frame: Rectangle {
         default property alias content: inner.data
         property alias spacing: inner.spacing
+        z: 10       // over every card, also the raised one being erased
         implicitWidth: inner.implicitWidth + 20
         implicitHeight: inner.implicitHeight + 16
         color: Theme.c.outer
@@ -122,8 +131,12 @@ PanelWindow {
             const big = e.modifiers & Qt.ShiftModifier ? ed.step : 1;
             if (e.key === Qt.Key_Escape) {
                 if (ed.addCat) ed.addCat = "";
+                else if (ed.brush) ed.brush = "";
                 else if (ed.selected) ed.selected = "";
                 else Theme.deskEdit = false;
+            } else if (ed.brush) {
+                if (e.key !== Qt.Key_Z || !(e.modifiers & Qt.ControlModifier)) return;
+                ed.undoErase();
             } else if ((e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) && ed.selected) {
                 Theme.removeDesk(ed.selected);
                 ed.selected = "";
@@ -131,6 +144,8 @@ PanelWindow {
             else if (e.key === Qt.Key_Right && ed.selected) ed.nudge(big, 0);
             else if (e.key === Qt.Key_Up && ed.selected) ed.nudge(0, -big);
             else if (e.key === Qt.Key_Down && ed.selected) ed.nudge(0, big);
+            else if (e.key === Qt.Key_BracketRight && ed.selected) ed.toFront(ed.selected);
+            else if (e.key === Qt.Key_BracketLeft && ed.selected) ed.toBack(ed.selected);
             else if (e.key === Qt.Key_G) Theme.set("desk_grid", !ed.snap);
             else return;
             e.accepted = true;
@@ -199,6 +214,7 @@ PanelWindow {
 
             Item {
                 id: slot
+                z: sel && ed.brush ? 1 : 0
                 required property string modelData
                 readonly property var inst: ed.ctx.inst(modelData) ?? {}
                 readonly property bool sel: ed.selected === modelData
@@ -219,6 +235,8 @@ PanelWindow {
                     id: card
                     ctx: ed.ctx
                     inst: slot.live
+                    originX: slot.x
+                    originY: slot.y
                     editing: true
                     // cards that are empty right now still need something to grab
                     opacity: shown ? 1 : 0.5
@@ -302,9 +320,53 @@ PanelWindow {
                     onWheel: w => ed.scaleBy(slot.modelData, w.angleDelta.y > 0 ? 0.05 : -0.05)
                 }
 
+                // eraser: drag paints over the card, strokes are kept in its own unscaled pixels
+                MouseArea {
+                    id: paint
+                    anchors.fill: parent
+                    anchors.margins: -2 * ed.brushR
+                    z: 2
+                    visible: slot.sel && ed.brush !== ""
+                    hoverEnabled: true
+                    cursorShape: Qt.CrossCursor
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    function at(m) {
+                        const r = v => Math.round(v * 10) / 10;
+                        return [r((m.x + anchors.leftMargin) / card.scale), r((m.y + anchors.topMargin) / card.scale)];
+                    }
+                    onPressed: m => {
+                        stage.forceActiveFocus();
+                        // right button does the opposite
+                        card.strokeNow = { on: (ed.brush === "erase") === (m.button === Qt.LeftButton),
+                            r: Math.round(ed.brushR / card.scale * 10) / 10, p: at(m), b: [card.width, card.height] };
+                    }
+                    onPositionChanged: m => {
+                        const s = card.strokeNow;
+                        if (!s) return;
+                        const q = at(m), n = s.p.length;
+                        if (Math.hypot(q[0] - s.p[n - 2], q[1] - s.p[n - 1]) < Math.max(1.5, s.r / 5)) return;
+                        card.strokeNow = Object.assign({}, s, { p: s.p.concat(q) });
+                    }
+                    onReleased: {
+                        const s = card.strokeNow;
+                        if (s) Theme.editDesk(slot.modelData, { erase: (slot.inst.erase ?? []).concat([s]) });
+                        card.strokeNow = null;
+                    }
+                    onCanceled: card.strokeNow = null
+                    onWheel: w => ed.brushR = Math.max(2, Math.min(80, ed.brushR + (w.angleDelta.y > 0 ? 2 : -2)))
+                    Rectangle {
+                        visible: paint.containsMouse || paint.pressed
+                        x: paint.mouseX - ed.brushR; y: paint.mouseY - ed.brushR
+                        width: 2 * ed.brushR; height: width; radius: ed.brushR
+                        color: "transparent"
+                        border.width: 2
+                        border.color: ed.brush === "erase" ? Theme.c.bright : Theme.c.mid
+                    }
+                }
+
                 // bottom-right handle: free width + height, in unscaled card pixels
                 Rectangle {
-                    visible: slot.sel
+                    visible: slot.sel && !ed.brush
                     x: parent.width + 4 - 7
                     y: parent.height + 4 - 7
                     width: 12; height: 12
@@ -351,7 +413,7 @@ PanelWindow {
         Frame {
             id: tools
             readonly property Item slot: { cards.count; return ed.selected ? ed.slotOf(ed.selected) : null; }
-            visible: !!slot && !!ed.sel
+            visible: !!slot && !!ed.sel && !ed.brush
             x: slot ? Math.max(8, Math.min(ed.width - width - 8, slot.x - 4)) : 0
             y: !slot ? 0 : slot.y + slot.height + 12 + height < bottomBar.y - 8 ? slot.y + slot.height + 12 : Math.max(8, slot.y - 12 - height)
 
@@ -375,7 +437,7 @@ PanelWindow {
             }
             Block { text: "+"; onClicked: ed.scaleBy(ed.selected, 0.05) }
             Sep {}
-            Label { raw: "BACKGROUND" }
+            Label { raw: ed.sel?.bare ? "OPACITY" : "BACKGROUND" }
             Meter {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 90
@@ -402,18 +464,46 @@ PanelWindow {
                     ed.commit(s.inst, (ed.width - s.width) / 2, s.y, s.width, s.height);
                 }
             }
+            Block { text: "erase"; on: !!ed.sel?.erase?.length; onClicked: { ed.brush = "erase"; ed.addCat = ""; } }
             Block { text: "front"; onClicked: ed.toFront(ed.selected) }
+            Block { text: "back"; onClicked: ed.toBack(ed.selected) }
             Block {
                 text: "reset"
                 onClicked: {
                     const info = Theme.deskInfo(ed.sel.key);
-                    Theme.editDesk(ed.selected, { w: info.w, h: info.h || 0, scale: 1, opacity: 1, frame: true });
+                    Theme.editDesk(ed.selected, { w: info.w, h: info.h || 0, scale: 1, opacity: 1, frame: ed.sel.bare ? false : info.preset?.frame ?? true });
                 }
             }
             Block {
                 text: "delete"
                 onClicked: { Theme.removeDesk(ed.selected); ed.selected = ""; }
             }
+        }
+        // the eraser's own toolbar, in the same place
+        Frame {
+            id: eraseBar
+            visible: !!s && !!ed.sel && ed.brush !== ""
+            readonly property Item s: tools.slot
+            // never on the card if there's room: under it, above it, else beside it
+            readonly property bool below: !!s && s.y + s.height + 12 + height < ed.height - 8
+            readonly property bool above: !!s && s.y - 12 - height > 8
+            readonly property bool beside: !below && !above
+            readonly property real sx: !s ? 0 : s.x + s.width + 12 + width < ed.width - 8 ? s.x + s.width + 12 : s.x - 12 - width
+            x: s ? Math.max(8, Math.min(ed.width - width - 8, beside ? sx : s.x - 4)) : 0
+            y: !s ? 0 : below ? s.y + s.height + 12 : above ? s.y - 12 - height : Math.round((ed.height - height) / 2)
+            Label { visible: Theme.wallMoves; raw: "erasing doesn't work on video wallpapers"; color: Theme.c.fg }
+            Block { visible: !Theme.wallMoves; text: "erase"; on: ed.brush === "erase"; onClicked: ed.brush = "erase" }
+            Block { visible: !Theme.wallMoves; text: "bring back"; on: ed.brush === "restore"; onClicked: ed.brush = "restore" }
+            Sep {}
+            Label { raw: "BRUSH" }
+            Block { text: "-"; onClicked: ed.brushR = Math.max(2, ed.brushR - 4) }
+            Label { raw: String(ed.brushR * 2); color: Theme.c.fg; width: 36; horizontalAlignment: Text.AlignHCenter }
+            Block { text: "+"; onClicked: ed.brushR = Math.min(80, ed.brushR + 4) }
+            Sep {}
+            Block { text: "undo"; onClicked: ed.undoErase() }
+            Block { text: "bring back all"; onClicked: Theme.editDesk(ed.selected, { erase: [] }) }
+            Sep {}
+            Block { text: "done"; on: true; onClicked: ed.brush = "" }
         }
         // text card: its words
         Frame {
@@ -458,7 +548,7 @@ PanelWindow {
         // ---- add list for the open category, above the bottom bar
         Frame {
             id: addList
-            visible: !!ed.addCat
+            visible: !!ed.addCat && ed.addCat !== "#layouts"
             x: Math.max(8, Math.min(ed.width - width - 8, bottomBar.x + (catRow.children[ed.deskCatIndex]?.x ?? 0)))
             y: bottomBar.y - height - 6
             Column {
@@ -496,9 +586,18 @@ PanelWindow {
             }
         }
 
+        // ---- presets: which widget setup this wallpaper shows
+        Frame {
+            visible: ed.addCat === "#layouts"
+            x: Math.max(8, Math.min(ed.width - width - 8, bottomBar.x + layB.x))
+            y: bottomBar.y - height - 6
+            DeskLayouts { onLeave: stage.forceActiveFocus() }
+        }
+
         // ---- bottom bar: add by category, grid, reset all, done
         Frame {
             id: bottomBar
+            visible: !ed.brush      // out of the way: the card may reach under it
             x: (ed.width - width) / 2
             y: Theme.barPos === "bottom" ? ed.height - barBand.height - height - 24 : ed.height - height - 24
 
@@ -517,6 +616,12 @@ PanelWindow {
                 }
             }
             Sep {}
+            Block {
+                id: layB
+                text: "preset: " + (Theme.deskLayout || "main")
+                on: ed.addCat === "#layouts"
+                onClicked: { ed.addCat = on ? "" : "#layouts"; ed.selected = ""; ed.confirmReset = false; }
+            }
             Block {
                 text: "grid"
                 on: ed.snap

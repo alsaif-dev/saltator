@@ -19,7 +19,7 @@
 #   saltator barmenu [output]           bar widget/layout menu (same as right-clicking the bar)
 #   saltator cava [blocks|bands] | lyrics
 #   saltator launcher [=|>|/]           app launcher (= calculator, > run command, / clipboard history)
-#   saltator lock [preview]             lock screen (preview = look at it without locking, any key closes)
+#   saltator lock [preview|edit [out]]  lock screen (preview = look at it without locking; edit = lock screen layout editor)
 #   saltator shot [area|full|edit]      screenshot -> clipboard + popup (edit / text / qr); edit opens the editor
 #   saltator qr                         read a QR code from a screen area -> clipboard
 #   saltator restart                    restart the shell (bar + desktop widgets), Mod+Shift+R
@@ -711,6 +711,8 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
         # the wallpaper blur (MultiEffect) isn't drawn, so the lock screen gets the GPU path like Mod+L's
         unset QT_QUICK_BACKEND
         if [[ ${2:-} == preview ]]; then SALTATOR_LOCK_PREVIEW=1 detach quickshell -p "$lockqml"; exit 0; fi
+        # layout editor (saves ~/.config/saltator/lock.json), on one output
+        if [[ ${2:-} == edit ]]; then SALTATOR_LOCK_EDIT=1 SALTATOR_LOCK_OUTPUT=${3:-} detach quickshell -p "$lockqml"; exit 0; fi
         # flock = one lock screen at a time (held by the running locker)
         flock -n "$STATE/lock.lock" true || exit 0
         detach flock -n "$STATE/lock.lock" quickshell -p "$lockqml"

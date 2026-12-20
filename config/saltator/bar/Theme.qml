@@ -42,6 +42,9 @@ Singleton {
         },
         // free-placed desktop cards (edit mode: right-click desktop > edit widgets, `saltator widgets`), see deskList
         desktop_widgets: null,
+        desk_layouts: [],       // named presets [{name, widgets}], next to desktop_widgets ("main")
+        desk_layout: "",        // the one for wallpapers without their own ("" = main)
+        desk_walls: ({}),       // { wallpaper path: layout name }
         desk_grid: true,        // edit mode snaps to a 20px grid
         launcher_icons: "letters", // letters | tinted | color | off
         lock_blur: true,        // lock screen: blurred wallpaper behind the clock
@@ -122,15 +125,19 @@ Singleton {
     readonly property var deskWidgets: [
         // cat = edit toolbar group, w = default width, h = default height for cards that stretch (else from content)
         { key: "clock", cat: "time", w: 300, name: "Clock", desc: "big clock, click for timers" },
+        { key: "clock", cat: "time", w: 300, name: "Bare clock", desc: "just digits, they stretch to the box", preset: { frame: false, bare: true, h: 160, opacity: 0.8 } },
         { key: "calendar", cat: "time", w: 300, name: "Calendar", desc: "month, holidays, click a day for tasks" },
         { key: "text", cat: "time", w: 300, name: "Text", desc: "a line of your own text" },
         { key: "media", cat: "media", w: 300, name: "Now playing", desc: "cover, seek bar, controls" },
         { key: "lyrics", cat: "media", w: 300, h: 302, name: "Lyrics", desc: "synced lyrics from lrclib" },
         { key: "cava", cat: "media", w: 300, h: 162, name: "Visualizer", desc: "blocky cava bars" },
         { key: "cava", cat: "media", w: 300, h: 162, name: "Bare visualizer", desc: "just the bars, no card behind them", preset: { frame: false } },
+        { key: "disc", cat: "media", w: 220, name: "Disc", desc: "spinning cover; click pauses, scroll skips", preset: { frame: false } },
         { key: "stats", cat: "system", w: 300, name: "System", desc: "cpu ram temp disk meters" },
         { key: "batteries", cat: "system", w: 300, name: "Batteries", desc: "every device with a battery" },
         { key: "weather", cat: "time", w: 300, name: "Weather", desc: "now + 3 days from wttr.in, set a city in the edit bar" },
+        { key: "blobclock", cat: "time", w: 160, name: "Blob clock", desc: "analog, click for timers", preset: { frame: false } },
+        { key: "blobclock", cat: "time", w: 160, name: "Bare hands", desc: "analog, just hands and four marks", preset: { frame: false, bare: true } },
         { key: "guestbook", cat: "time", w: 300, h: 200, name: "Guestbook", desc: "a sticky note anyone can scribble on" },
         { key: "activity", cat: "system", w: 580, minW: 580, minH: 200, name: "Activity", desc: "pfp + a year of PC time or github" },
     ]
@@ -175,7 +182,7 @@ Singleton {
     function newDesk(key, extra) {
         const info = deskInfo(key);
         return Object.assign({ id: key + "-" + Date.now().toString(36) + Math.floor(Math.random() * 1000), key: key, out: "",
-            x: 40, y: 40, ax: 0, ay: 0, w: info.w, h: info.h || 0, scale: 1, opacity: 1, frame: true, text: "" }, extra || {});
+            x: 40, y: 40, ax: 0, ay: 0, w: info.w, h: info.h || 0, scale: 1, opacity: 1, frame: true, text: "" }, info.preset || {}, extra || {});
     }
     // the old left / right columns, stacked with each card's usual height
     function deskFromLayout(layout) {
@@ -190,8 +197,73 @@ Singleton {
         }
         return out;
     }
-    readonly property var deskList: settings.desktop_widgets || deskFromLayout(layout("desktop_layout"))
-    function setDeskList(list) { set("desktop_widgets", list); }
+    // ---- presets: every wallpaper has its own card setup. "" = main (desktop_widgets), the rest by name in
+    // desk_layouts; desk_walls says which one a wallpaper uses, wallpapers without an entry show desk_layout.
+    // The first edit on such a wallpaper makes its own copy.
+    property string wall: ""        // current wallpaper's path
+    FileView {
+        path: theme.home + "/.local/state/saltator/source"
+        blockLoading: true
+        watchChanges: true
+        onFileChanged: reload()
+        // `saltator theme` truncates before it writes: skip the empty moment
+        onLoaded: { const w = text().trim(); if (w) theme.wall = w; }
+    }
+    // erased card parts show pieces of wall.png: bumped when it was redrawn. Video wallpapers move, so nothing is erased there
+    property int wallRev: 0
+    readonly property bool wallMoves: /\.(mp4|webm|mkv|mov|gif)$/i.test(wall)
+    FileView {
+        path: theme.home + "/.local/state/saltator/wall.png"
+        preload: false
+        watchChanges: true
+        onFileChanged: wallSettle.restart()
+    }
+    Timer { id: wallSettle; interval: 500; onTriggered: theme.wallRev++ }
+    readonly property var deskLayouts: settings.desk_layouts || []
+    function hasLayout(name) { return name === "" || deskLayouts.some(l => l.name === name); }
+    readonly property string deskDefault: hasLayout(settings.desk_layout || "") ? settings.desk_layout || "" : ""
+    readonly property bool deskPinned: { const n = (settings.desk_walls || {})[wall]; return n !== undefined && hasLayout(n); }
+    readonly property string deskLayout: deskPinned ? settings.desk_walls[wall] : deskDefault
+    readonly property var mainDesk: settings.desktop_widgets || deskFromLayout(layout("desktop_layout"))
+    readonly property var deskList: deskLayout ? deskLayouts.find(l => l.name === deskLayout)?.widgets ?? mainDesk : mainDesk
+    readonly property bool deskOwn: deskPinned && !Object.entries(settings.desk_walls).some(([w, n]) => w !== wall && n === deskLayout)
+    function setDeskList(list) {
+        if (wall && !deskOwn) { forkDesk("", list); return; }
+        if (!deskLayout) set("desktop_widgets", list);
+        else set("desk_layouts", deskLayouts.map(l => l.name === deskLayout ? { name: l.name, widgets: list } : l));
+    }
+    function wallsWith(name) { return Object.assign({}, settings.desk_walls || {}, { [wall]: name }); }
+    function freeName(name) {
+        const base = (name || "").trim().slice(0, 28) || "preset";
+        let n = base, i = 2;
+        while (n === "main" || hasLayout(n)) n = base + " " + i++;
+        return n;
+    }
+    // a new preset for this wallpaper, named after its file unless a name is given
+    function forkDesk(name, list) {
+        const n = freeName((name || "").trim() || wall.split("/").pop().replace(/\.[^.]*$/, ""));
+        const patch = { desk_layouts: deskLayouts.concat([{ name: n, widgets: JSON.parse(JSON.stringify(list)) }]) };
+        if (wall) patch.desk_walls = wallsWith(n);
+        else patch.desk_layout = n;
+        setAll(patch);
+        return n;
+    }
+    function addLayout(name) { return forkDesk(name, deskList); }
+    // show a preset on this wallpaper
+    function useLayout(name) {
+        if (!hasLayout(name)) return;
+        if (wall) set("desk_walls", wallsWith(name));
+        else set("desk_layout", name);
+    }
+    // what wallpapers without their own preset start from
+    function startLayout(name) { if (hasLayout(name)) set("desk_layout", name); }
+    function removeLayout(name) {
+        if (!name) return;
+        const walls = {};
+        for (const [w, n] of Object.entries(settings.desk_walls || {})) if (n !== name) walls[w] = n;
+        setAll({ desk_layouts: deskLayouts.filter(l => l.name !== name), desk_walls: walls,
+            desk_layout: deskDefault === name ? "" : deskDefault });
+    }
     function editDesk(id, patch) {
         setDeskList(deskList.map(w => w.id === id ? Object.assign({}, w, patch) : w));
     }
@@ -283,9 +355,10 @@ Singleton {
         return out;
     }
 
-    function set(key, value) {
-        const next = Object.assign({}, settings);
-        next[key] = value;
+    function set(key, value) { setAll({ [key]: value }); }
+    // several keys in one write
+    function setAll(patch) {
+        const next = Object.assign({}, settings, patch);
         settings = next;
         settingsFile.setText(JSON.stringify(next, null, 2) + "\n");
     }
