@@ -1,5 +1,6 @@
 // wallpaper picker: thumbnail grid + live duotone preview of the selection with the chosen hue
-// keys: arrows move, Tab / Shift+Tab change hue, C switches static/animated, Enter applies, Esc closes
+// keys: arrows move, Tab / Shift+Tab change hue, C switches static/animated, F hearts the selection,
+// V shows only hearted ones, Enter applies, Esc closes
 import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell
@@ -29,6 +30,21 @@ PanelWindow {
     // "static" or "animated" (Wallpapers/Animated, played by mpvpaper as-is)
     property string category: "static"
     readonly property bool animated: category === "animated"
+    // favorites: full paths in settings.json wall_favs, shared by both categories; favOnly narrows the grid to them
+    readonly property var favs: Theme.settings.wall_favs || []
+    property bool favOnly: false
+    function isFav(p) { return favs.indexOf(p) >= 0; }
+    function toggleFav(p) {
+        if (!p) return;
+        Theme.set("wall_favs", isFav(p) ? favs.filter(x => x !== p) : favs.concat([p]));
+    }
+    // hearted files of one folder, as FolderListModel name filters (glob chars escaped); none -> a name no file has
+    function favNames(dir) {
+        const n = favs.filter(p => p.startsWith(dir + "/") && p.indexOf("/", dir.length + 1) < 0)
+            .map(p => p.slice(dir.length + 1).replace(/[*?\[]/g, c => "[" + c + "]"));
+        return n.length ? n : ["\u0001"];
+    }
+    function favCount(dir) { return favs.filter(p => p.startsWith(dir + "/") && p.indexOf("/", dir.length + 1) < 0).length; }
     readonly property var hues: [
         { name: "auto", h: -1, r: ["#3a3a3a", "#6e6e6e", "#a6a6a6", "#dedede"] },
         // palettes (gen.py PALETTES): c = main swatch, r = dark + ramp, for the chip strip / preview bar
@@ -62,10 +78,13 @@ PanelWindow {
     FolderListModel {
         id: folder
         folder: "file://" + (picker.animated ? picker.animDir : picker.wallDir)
-        nameFilters: picker.animated ? picker.animFilters : picker.staticFilters
+        nameFilters: picker.favOnly ? picker.favNames(picker.animated ? picker.animDir : picker.wallDir)
+            : picker.animated ? picker.animFilters : picker.staticFilters
         showDirs: false
         sortField: FolderListModel.Name
         onStatusChanged: if (status === FolderListModel.Ready) picker.selectCurrent()
+        // un-hearting in favorites-only drops the cell: keep the selection inside the list
+        onCountChanged: if (grid.currentIndex >= count) grid.currentIndex = count - 1
     }
     // counts for the category buttons
     FolderListModel { id: staticCount; folder: "file://" + picker.wallDir; nameFilters: picker.staticFilters; showDirs: false }
@@ -89,8 +108,16 @@ PanelWindow {
         grid.forceActiveFocus();
         render.restart();
     }
+    // file to keep selected when the list refilters (favorites on/off), else the current wallpaper
+    property string keepName: ""
+    function setFavOnly(on) {
+        if (on === favOnly) return;
+        keepName = selected.split("/").pop();
+        favOnly = on;
+    }
     function selectCurrent() {
-        const name = curSource.text().trim().split("/").pop();
+        const name = keepName || curSource.text().trim().split("/").pop();
+        keepName = "";
         if (grid.currentIndex >= folder.count) grid.currentIndex = folder.count ? 0 : -1;
         for (let i = 0; i < folder.count; i++) {
             if (folder.get(i, "fileName") === name) { grid.currentIndex = i; break; }
@@ -180,6 +207,8 @@ PanelWindow {
                 Row {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
+                    Block { text: "♥ " + picker.favCount(picker.animated ? picker.animDir : picker.wallDir); on: picker.favOnly; onClicked: picker.setFavOnly(!picker.favOnly) }
+                    Item { width: 6; height: 1 }
                     Block { text: "static  " + staticCount.count; on: !picker.animated; onClicked: picker.setCategory("static") }
                     Block { text: "▶ animated  " + animCount.count; on: picker.animated; onClicked: picker.setCategory("animated") }
                     Text {
@@ -343,6 +372,8 @@ PanelWindow {
                     KeyHint { k: "tab"; label: "palette" }
                     KeyHint { k: "space"; label: "style" }
                     KeyHint { k: "c"; label: "category" }
+                    KeyHint { k: "f"; label: "favorite" }
+                    KeyHint { k: "v"; label: "only ♥" }
                     KeyHint { k: "esc"; label: "close" }
                 }
                 GradText {
@@ -378,7 +409,11 @@ PanelWindow {
                 Keys.onEscapePressed: Theme.open = ""
                 Keys.onTabPressed: picker.hueIndex = (picker.hueIndex + 1) % picker.hues.length
                 Keys.onSpacePressed: if (!picker.animated) picker.style = picker.style === "original" ? "duotone" : "original"
-                Keys.onPressed: e => { if (e.key === Qt.Key_C) { picker.setCategory(picker.animated ? "static" : "animated"); e.accepted = true; } }
+                Keys.onPressed: e => {
+                    if (e.key === Qt.Key_C) { picker.setCategory(picker.animated ? "static" : "animated"); e.accepted = true; }
+                    else if (e.key === Qt.Key_F) { picker.toggleFav(picker.selected); e.accepted = true; }
+                    else if (e.key === Qt.Key_V) { picker.setFavOnly(!picker.favOnly); e.accepted = true; }
+                }
                 Keys.onBacktabPressed: picker.hueIndex = (picker.hueIndex + picker.hues.length - 1) % picker.hues.length
 
                 delegate: Item {
@@ -420,6 +455,24 @@ PanelWindow {
                             color: Theme.c.fg
                             Text { id: nowText; anchors.centerIn: parent; text: "● NOW"; font.family: Theme.font; font.pixelSize: 10; color: Theme.c.bg }
                         }
+                        // heart: filled when favorite, an empty one on hover to click
+                        Rectangle {
+                            id: heart
+                            readonly property bool fav: picker.isFav(cell.filePath)
+                            visible: fav || hover.containsMouse || heartArea.containsMouse
+                            anchors.left: parent.left; anchors.bottom: parent.bottom
+                            anchors.margins: 6
+                            width: 20; height: 18
+                            color: fav ? Theme.c.fg : Theme.c.bg
+                            border.width: heartArea.containsMouse ? 1 : 0
+                            border.color: Theme.c.bright
+                            Text {
+                                anchors.centerIn: parent
+                                text: heart.fav ? "♥" : "♡"
+                                font.family: Theme.font; font.pixelSize: 13
+                                color: heart.fav ? Theme.c.bg : Theme.c.fg
+                            }
+                        }
                         // selected: little tab on the bottom edge
                         Rectangle {
                             visible: cell.index === grid.currentIndex
@@ -443,11 +496,26 @@ PanelWindow {
                         onClicked: grid.currentIndex = cell.index
                         onDoubleClicked: { grid.currentIndex = cell.index; picker.apply(); }
                     }
+                    // above the cell's MouseArea so a click hearts instead of selecting
+                    MouseArea {
+                        id: heartArea
+                        x: 3 + heart.x - 2; y: 3 + heart.y - 2
+                        width: heart.width + 4; height: heart.height + 4
+                        hoverEnabled: true
+                        onClicked: picker.toggleFav(cell.filePath)
+                    }
                 }
             }
 
             GradText {
-                visible: folder.status === FolderListModel.Ready && folder.count === 0
+                visible: folder.status === FolderListModel.Ready && folder.count === 0 && picker.favOnly
+                anchors.centerIn: grid
+                horizontalAlignment: Text.AlignHCenter
+                raw: "no favorites here yet\n\nF or the ♡ on a thumbnail hearts one,\nV shows them all again"
+                font.family: Theme.font; font.pixelSize: 13; color: Theme.c.mid
+            }
+            GradText {
+                visible: folder.status === FolderListModel.Ready && folder.count === 0 && !picker.favOnly
                 anchors.centerIn: grid
                 horizontalAlignment: Text.AlignHCenter
                 raw: "no animated wallpapers yet\n\ndrop .mp4 / .webm / .gif files into\n~/Pictures/Wallpapers/Animated"

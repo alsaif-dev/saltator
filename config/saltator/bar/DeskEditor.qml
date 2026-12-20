@@ -129,7 +129,8 @@ PanelWindow {
 
         Keys.onPressed: e => {
             const big = e.modifiers & Qt.ShiftModifier ? ed.step : 1;
-            if (e.key === Qt.Key_Escape) {
+            if (e.key === Qt.Key_T && !(e.modifiers & Qt.ControlModifier)) Theme.clockTest = !Theme.clockTest;
+            else if (e.key === Qt.Key_Escape) {
                 if (ed.addCat) ed.addCat = "";
                 else if (ed.brush) ed.brush = "";
                 else if (ed.selected) ed.selected = "";
@@ -465,6 +466,7 @@ PanelWindow {
                 }
             }
             Block { text: "erase"; on: !!ed.sel?.erase?.length; onClicked: { ed.brush = "erase"; ed.addCat = ""; } }
+            Block { visible: ed.sel?.key === "clock"; text: "test"; on: Theme.clockTest; onClicked: Theme.clockTest = !Theme.clockTest }
             Block { text: "front"; onClicked: ed.toFront(ed.selected) }
             Block { text: "back"; onClicked: ed.toBack(ed.selected) }
             Block {
@@ -500,6 +502,8 @@ PanelWindow {
             Label { raw: String(ed.brushR * 2); color: Theme.c.fg; width: 36; horizontalAlignment: Text.AlignHCenter }
             Block { text: "+"; onClicked: ed.brushR = Math.min(80, ed.brushR + 4) }
             Sep {}
+            Block { visible: ed.sel?.key === "clock"; text: "test " + (Theme.clockTest ? Theme.clockTestTime : "00–99"); on: Theme.clockTest; onClicked: Theme.clockTest = !Theme.clockTest }
+            Sep { visible: ed.sel?.key === "clock" }
             Block { text: "undo"; onClicked: ed.undoErase() }
             Block { text: "bring back all"; onClicked: Theme.editDesk(ed.selected, { erase: [] }) }
             Sep {}

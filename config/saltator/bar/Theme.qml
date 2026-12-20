@@ -275,6 +275,16 @@ Singleton {
     function removeDesk(id) { setDeskList(deskList.filter(w => w.id !== id)); }
     function resetDesk() { setDeskList(deskFromLayout(defaults.desktop_layout)); }
     property bool deskEdit: false
+    // editor "test": clocks run through 00:00, 11:11 ... 99:99 so erased bits that only show at some hours turn up
+    property bool clockTest: false
+    property int clockTestDigit: 0
+    readonly property string clockTestTime: { const d = String(clockTestDigit); return d + d + ":" + d + d; }
+    onDeskEditChanged: if (!deskEdit) clockTest = false
+    onClockTestChanged: clockTestDigit = 0
+    property Timer clockTestTick: Timer {
+        interval: 800; repeat: true; running: theme.clockTest
+        onTriggered: theme.clockTestDigit = (theme.clockTestDigit + 1) % 10
+    }
 
     function desk(key) { return deskList.some(w => w.key === key); }
     // timer / calendar popups open beside the card: { left, top, side margin }

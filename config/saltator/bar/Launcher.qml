@@ -1,6 +1,6 @@
 // app launcher (Mod+R / `saltator launcher [mode]` / Apps bar widget): blocky box in the middle of the focused output
 // query prefixes: "=" calculator, ">" shell command (Shift+Enter in foot), "/" clipboard history (cliphist),
-// "!" emoji + kaomoji (emoji.json, Enter copies), "#" color picker / a hex code to copy;
+// "!" emoji + kaomoji (emoji.json, Enter copies), "#" color picker / a hex code to copy, "@" spotify search (spotify_player);
 // plain math without "=" also shows a result row. apps rank by match quality + how often you open them
 // (~/.local/state/saltator/launcher.json)
 import QtQuick
@@ -49,10 +49,43 @@ PanelWindow {
     // ---- query -> rows [{kind, title, sub, icon, run}]
     readonly property string query: field.text
     readonly property string mode: query.startsWith("=") ? "calc" : query.startsWith(">") ? "cmd" : query.startsWith("/") ? "clip"
-        : query.startsWith("!") ? "emoji" : query.startsWith("#") ? "color" : "apps"
+        : query.startsWith("!") ? "emoji" : query.startsWith("#") ? "color" : query.startsWith("@") ? "music" : "apps"
     readonly property string term: (mode === "apps" ? query : query.slice(1)).trim()
 
     onModeChanged: if (mode === "clip" && visible) clipProc.running = true
+
+    // ---- "@": search spotify through the running spotify_player (its CLI asks the app); a pause in typing searches
+    property var music: null        // { q, data } or { q, error }
+    property string musicWant: ""
+    onTermChanged: if (mode === "music") { musicWait.restart(); }
+    Timer {
+        id: musicWait
+        interval: 450
+        onTriggered: {
+            const q = win.term;
+            if (!q || q === win.music?.q) return;
+            win.musicWant = q;
+            if (!musicProc.running) { musicProc.asked = q; musicProc.running = true; }
+        }
+    }
+    Process {
+        id: musicProc
+        property string asked: ""
+        command: ["spotify_player", "search", asked]
+        stdout: StdioCollector { id: musicOut }
+        stderr: StdioCollector { id: musicErr }
+        onExited: code => {
+            const q = musicProc.asked;
+            let data = null;
+            try { data = JSON.parse(musicOut.text); } catch (e) {}
+            win.music = data ? { q: q, data: data } : { q: q, error: (musicErr.text || musicOut.text || "no answer").trim().split("\n")[0] };
+            // typed on while it searched: once more for the newest words
+            if (win.mode === "music" && win.musicWant && win.musicWant !== q) Qt.callLater(() => { musicProc.asked = win.musicWant; musicProc.running = true; });
+        }
+    }
+    function playMusic(args) { Quickshell.execDetached(["spotify_player", "playback", "start"].concat(args)); }
+    function bareId(id) { return String(id).split(":").pop(); }
+    function names(list) { return (list || []).map(a => a.name).join(", "); }
 
     // emoji.json: { emoji: [[char, name, group]], kaomoji: [[face, tags]] }, read the first time "!" is typed
     property var emojiData: null
@@ -188,6 +221,29 @@ PanelWindow {
                 run: () => Quickshell.execDetached(["sh", "-c", "sleep 0.25; exec saltator pick"]) });
             return out;
         }
+        if (mode === "music") {
+            if (!term) return [{ kind: "music", title: "type a song, artist, album or playlist", sub: "spotify, through spotify_player  ·  Enter plays", icon: "", run: null }];
+            const m = music;
+            if (!m || (m.q !== term && !m.data)) return [{ kind: "music", title: "searching...", sub: term, icon: "", run: null }];
+            if (m.error) {
+                const down = /connect|refused|timed out|os error/i.test(m.error);
+                return [down ? { kind: "music", title: "spotify_player isn't running", sub: "Enter opens it (Mod+Shift+M), then search again", icon: "", run: () => Quickshell.execDetached(["saltator", "music"]) }
+                    : { kind: "music", title: "search failed", sub: m.error.slice(0, 120), icon: "", run: null }];
+            }
+            const d = m.data;
+            const mmss = t => { const s = Math.round(t?.secs ?? 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+            for (const t of (d.tracks || []).slice(0, 8))
+                out.push({ kind: "music", title: t.name, sub: names(t.artists) + (t.album ? "  ·  " + t.album.name : "") + "  ·  " + mmss(t.duration),
+                    icon: "", run: () => playMusic(["track", "--id", bareId(t.id)]) });
+            for (const a of (d.artists || []).slice(0, 2))
+                out.push({ kind: "music", title: a.name, sub: "artist  ·  Enter plays their songs", icon: "", run: () => playMusic(["context", "--id", bareId(a.id), "artist"]) });
+            for (const a of (d.albums || []).slice(0, 3))
+                out.push({ kind: "music", title: a.name, sub: "album  ·  " + names(a.artists) + (a.release_date ? "  ·  " + a.release_date.slice(0, 4) : ""), icon: "", run: () => playMusic(["context", "--id", bareId(a.id), "album"]) });
+            for (const p of (d.playlists || []).slice(0, 3))
+                out.push({ kind: "music", title: p.name, sub: "playlist" + (p.owner?.[0] && p.owner[0] !== "*" ? "  ·  by " + p.owner[0] : ""), icon: "", run: () => playMusic(["context", "--id", bareId(p.id), "playlist"]) });
+            if (!out.length) out.push({ kind: "music", title: "nothing found", sub: term, icon: "", run: null });
+            return out;
+        }
         if (mode === "clip") {
             for (const line of clips) {
                 const text = line.slice(line.indexOf("\t") + 1);
@@ -266,13 +322,13 @@ PanelWindow {
                 Item {
                     width: parent.width; height: 18
                     GradText {
-                        raw: ({ apps: "APPS", calc: "CALCULATOR", cmd: "RUN", clip: "CLIPBOARD", emoji: "EMOJI", color: "COLOR" })[win.mode]
+                        raw: ({ apps: "APPS", calc: "CALCULATOR", cmd: "RUN", clip: "CLIPBOARD", emoji: "EMOJI", color: "COLOR", music: "SPOTIFY" })[win.mode]
                         font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 2
                         color: Theme.c.mid
                     }
                     GradText {
                         anchors.right: parent.right
-                        raw: "=  calc   >  run   /  clip   !  emoji   #  color"
+                        raw: "=  calc   >  run   /  clip   !  emoji   #  color   @  music"
                         font.family: Theme.font; font.pixelSize: 13
                         color: Theme.c.dim
                     }
@@ -409,7 +465,7 @@ PanelWindow {
                             width: 24
                             anchors.verticalCenter: parent.verticalCenter
                             horizontalAlignment: Text.AlignHCenter
-                            raw: ({ app: "·", calc: "=", cmd: ">", clip: "/", kao: "!", emoji: "!", color: "#" })[row.modelData.kind]
+                            raw: ({ app: "·", calc: "=", cmd: ">", clip: "/", kao: "!", emoji: "!", color: "#", music: "♪" })[row.modelData.kind]
                             font.family: Theme.font; font.pixelSize: 13; font.bold: true
                             color: row.current ? Theme.c.bg : Theme.c.mid
                         }

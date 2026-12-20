@@ -205,11 +205,11 @@ Item {
                 width: parent.width
                 height: clockCard.availH > 0 ? clockCard.availH : Math.round(width * 0.45)
                 opacity: Math.max(0.1, dw.bg)
-                time: Theme.fmt(ctx.now, "HH:mm")
+                time: (Theme.clockTest ? Theme.clockTestTime : Theme.fmt(ctx.now, "HH:mm"))
             }
             GradText {
                 visible: !dw.bare
-                raw: Theme.fmt(ctx.now, "HH:mm")
+                raw: (Theme.clockTest ? Theme.clockTestTime : Theme.fmt(ctx.now, "HH:mm"))
                 font.family: Theme.font
                 // whole multiples of cozette's 13px grid stay crisp
                 font.pixelSize: Math.max(13, Math.round(clockCard.px / 13) * 13)

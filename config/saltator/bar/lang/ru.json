@@ -774,7 +774,20 @@
   "+ text": "+ текст",
   "+ locked hint": "+ подсказка",
   "remove": "убрать",
-  "add, drag and resize the widgets of step 1, on your wallpaper (G = grid)": "добавляй, двигай и меняй размер виджетов шага 1 прямо на обоях (G = сетка)"
+  "add, drag and resize the widgets of step 1, on your wallpaper (G = grid)": "добавляй, двигай и меняй размер виджетов шага 1 прямо на обоях (G = сетка)",
+  "SPOTIFY": "SPOTIFY",
+  "type a song, artist, album or playlist": "напиши песню, артиста, альбом или плейлист",
+  "spotify, through spotify_player  ·  Enter plays": "spotify через spotify_player  ·  Enter включает",
+  "spotify_player isn't running": "spotify_player не запущен",
+  "Enter opens it (Mod+Shift+M), then search again": "Enter откроет его (Mod+Shift+M), потом ищи снова",
+  "search failed": "поиск не удался",
+  "artist  ·  Enter plays their songs": "артист  ·  Enter включает его песни",
+  "=  calc   >  run   /  clip   !  emoji   #  color   @  music": "=  счёт   >  команда   /  буфер   !  эмодзи   #  цвет   @  музыка",
+  "playlist": "плейлист",
+  "favorite": "в избранное",
+  "only ♥": "только ♥",
+  "no favorites here yet\n\nF or the ♡ on a thumbnail hearts one,\nV shows them all again": "тут пока нет избранных\n\nF или ♡ на превью добавляет в избранное,\nV снова показывает все",
+  "test": "тест"
  },
  "patterns": [
   [
@@ -1032,6 +1045,18 @@
   [
    "^size (\\d+)$",
    "размер $1"
+  ],
+  [
+   "^album  ·  (.*)$",
+   "альбом  ·  $1"
+  ],
+  [
+   "^playlist  ·  by (.*)$",
+   "плейлист  ·  от $1"
+  ],
+  [
+   "^test (.*)$",
+   "тест $1"
   ]
  ]
 }
