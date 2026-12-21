@@ -27,9 +27,10 @@ PanelWindow {
     property string selected: ""
     property string addCat: ""          // category whose add list is open
     property bool confirmReset: false
+    property bool kinds: false          // the selected card's kind dropdown (normal / bare) is open
     property string brush: ""           // "" / "erase" / "restore": painting on the selected card
     property int brushR: 14
-    onSelectedChanged: brush = ""
+    onSelectedChanged: { brush = ""; kinds = false; }
     function undoErase() { if (sel?.erase?.length) Theme.editDesk(selected, { erase: sel.erase.slice(0, -1) }); }
     readonly property bool snap: Theme.settings.desk_grid ?? true
     readonly property int step: 20
@@ -132,6 +133,7 @@ PanelWindow {
             if (e.key === Qt.Key_T && !(e.modifiers & Qt.ControlModifier)) Theme.clockTest = !Theme.clockTest;
             else if (e.key === Qt.Key_Escape) {
                 if (ed.addCat) ed.addCat = "";
+                else if (ed.kinds) ed.kinds = false;
                 else if (ed.brush) ed.brush = "";
                 else if (ed.selected) ed.selected = "";
                 else Theme.deskEdit = false;
@@ -155,7 +157,9 @@ PanelWindow {
         Rectangle { anchors.fill: parent; color: Theme.c.outer }
         Image {
             anchors.fill: parent
-            source: "file://" + Theme.home + "/.local/state/saltator/" + (animFile.loaded ? "anim-frame.png" : "wall.png")
+            // lock screen editor: the step's own blurred background
+            source: Theme.lockMode ? Theme.lockBgUrl(Theme.lockStep)
+                : "file://" + Theme.home + "/.local/state/saltator/" + (animFile.loaded ? "anim-frame.png" : "wall.png")
             fillMode: Image.PreserveAspectCrop
             sourceSize.width: ed.modelData.width
             asynchronous: true
@@ -186,6 +190,7 @@ PanelWindow {
         // where the bar is (it draws over cards placed there)
         Rectangle {
             id: barBand
+            visible: !Theme.lockMode    // no bar on the lock screen
             width: Theme.vertical ? Theme.barThick + Theme.barGap : parent.width
             height: Theme.vertical ? parent.height : Theme.barThick + Theme.barGap
             x: Theme.barPos === "right" ? parent.width - width : 0
@@ -215,7 +220,8 @@ PanelWindow {
 
             Item {
                 id: slot
-                z: sel && ed.brush ? 1 : 0
+                // auto erased cards under the rest, like on the desktop; the one being erased over everything
+                z: sel && ed.brush ? 2 : inst.auto ? 0 : 1
                 required property string modelData
                 readonly property var inst: ed.ctx.inst(modelData) ?? {}
                 readonly property bool sel: ed.selected === modelData
@@ -419,9 +425,19 @@ PanelWindow {
             y: !slot ? 0 : slot.y + slot.height + 12 + height < bottomBar.y - 8 ? slot.y + slot.height + 12 : Math.max(8, slot.y - 12 - height)
 
             Label {
+                visible: !kindB.visible
                 raw: ed.sel ? Theme.deskInfo(ed.sel.key).name.toUpperCase() + (ed.sel.frame ?? true ? "" : " · BARE") : ""
                 color: Theme.c.bright
                 font.letterSpacing: 1
+            }
+            // cards that come in kinds: the name opens a list of them under it
+            Block {
+                id: kindB
+                visible: !!ed.sel && Theme.deskVariants(ed.sel.key).length > 1
+                // built from translated parts: the whole line has no entry in ru.json
+                text: ed.sel ? Theme.tr(Theme.deskInfo(ed.sel.key).name.toLowerCase()) + " · " + Theme.tr(Theme.deskVariantOf(ed.sel).variant) + "  ▾" : ""
+                on: ed.kinds
+                onClicked: { ed.kinds = !ed.kinds; ed.addCat = ""; }
             }
             Sep {}
             Label {
@@ -465,7 +481,7 @@ PanelWindow {
                     ed.commit(s.inst, (ed.width - s.width) / 2, s.y, s.width, s.height);
                 }
             }
-            Block { text: "erase"; on: !!ed.sel?.erase?.length; onClicked: { ed.brush = "erase"; ed.addCat = ""; } }
+            Block { text: "erase"; on: !!ed.sel?.erase?.length || !!ed.sel?.auto; onClicked: { ed.brush = "erase"; ed.addCat = ""; ed.kinds = false; } }
             Block { visible: ed.sel?.key === "clock"; text: "test"; on: Theme.clockTest; onClicked: Theme.clockTest = !Theme.clockTest }
             Block { text: "front"; onClicked: ed.toFront(ed.selected) }
             Block { text: "back"; onClicked: ed.toBack(ed.selected) }
@@ -479,6 +495,25 @@ PanelWindow {
             Block {
                 text: "delete"
                 onClicked: { Theme.removeDesk(ed.selected); ed.selected = ""; }
+            }
+        }
+        // kinds of the selected card, hanging under its name
+        Frame {
+            visible: tools.visible && ed.kinds
+            x: tools.x + 2 + 8 + kindB.x
+            y: tools.y + tools.height - 2
+            Column {
+                spacing: 2
+                Repeater {
+                    model: ed.sel && Theme.deskVariants(ed.sel.key).length > 1 ? Theme.deskVariants(ed.sel.key) : []
+                    Block {
+                        required property var modelData
+                        width: Math.max(implicitWidth, kindB.width - 20)
+                        text: modelData.variant
+                        on: !!ed.sel && Theme.deskVariantOf(ed.sel).variant === modelData.variant
+                        onClicked: { Theme.setDeskVariant(ed.selected, modelData); ed.kinds = false; }
+                    }
+                }
             }
         }
         // the eraser's own toolbar, in the same place
@@ -496,6 +531,54 @@ PanelWindow {
             Label { visible: Theme.wallMoves; raw: "erasing doesn't work on video wallpapers"; color: Theme.c.fg }
             Block { visible: !Theme.wallMoves; text: "erase"; on: ed.brush === "erase"; onClicked: ed.brush = "erase" }
             Block { visible: !Theme.wallMoves; text: "bring back"; on: ed.brush === "restore"; onClicked: ed.brush = "restore" }
+            Sep { visible: !Theme.wallMoves }
+            // the wallpaper's subject over the card, found by itself (cutout.py); strokes still add to it / cut into it
+            Block {
+                visible: !Theme.wallMoves
+                text: "auto"
+                on: !!ed.sel?.auto
+                onClicked: Theme.editDesk(ed.selected, { auto: !ed.sel?.auto })
+            }
+            // what it looks for on this wallpaper
+            Block {
+                visible: !Theme.wallMoves && !!ed.sel?.auto
+                readonly property var names: ({ anime: "drawn characters", photo: "anything (photos)", depth: "by distance" })
+                text: Theme.tr("finds:") + " " + (Theme.cutFamily === "auto"
+                    ? Theme.tr("auto") + (Theme.cutInfo.used && !Theme.cutBusy ? " · " + Theme.tr(names[Theme.cutInfo.used]) : "")
+                    : Theme.tr(names[Theme.cutFamily] ?? Theme.cutFamily))
+                onClicked: Theme.setCutKind(({ auto: "anime", anime: "photo", photo: "depth", depth: "auto" })[Theme.cutFamily] ?? "auto")
+            }
+            // by distance: how far back it reaches; the pick shows at once, the cut follows when you let go
+            Label {
+                visible: distance.visible
+                raw: "NEAR"
+            }
+            Meter {
+                id: distance
+                property real held: -1
+                visible: !Theme.wallMoves && !!ed.sel?.auto && (Theme.cutFamily === "depth" || Theme.cutInfo.used === "depth")
+                anchors.verticalCenter: parent.verticalCenter
+                width: 110
+                height: 12
+                cells: 20
+                value: held >= 0 ? held : (/^depth:\d+$/.test(Theme.cutKind) ? +Theme.cutKind.split(":")[1] : Theme.cutInfo.level ?? 50) / 100
+                onMoved: v => { held = v; distanceSet.restart(); }
+                Timer {
+                    id: distanceSet
+                    interval: 350
+                    onTriggered: { Theme.setCutKind("depth:" + Math.round(distance.held * 100)); distance.held = -1; }
+                }
+            }
+            Label {
+                visible: distance.visible
+                raw: "FAR"
+            }
+            Label {
+                visible: !Theme.wallMoves && !!ed.sel?.auto && (Theme.cutBusy || !!Theme.cutError)
+                raw: Theme.cutBusy ? "finding the subject…" : Theme.cutError === "setup" ? "needs: saltator cutout-setup"
+                    : Theme.cutError === "none" ? "nothing stands out here: erase by hand" : "couldn't cut this one out"
+                color: Theme.c.fg
+            }
             Sep {}
             Label { raw: "BRUSH" }
             Block { text: "-"; onClicked: ed.brushR = Math.max(2, ed.brushR - 4) }
@@ -511,7 +594,7 @@ PanelWindow {
         }
         // text card: its words
         Frame {
-            visible: tools.visible && ed.sel?.key === "text"
+            visible: tools.visible && (ed.sel?.key === "text" || ed.sel?.key === "hint")
             x: tools.x
             y: tools.y + tools.height + 4
             Label { raw: "TEXT" }
@@ -549,6 +632,157 @@ PanelWindow {
             Block { text: ed.sel?.units === "f" ? "°F" : "°C"; onClicked: Theme.editDesk(ed.selected, { units: ed.sel?.units === "f" ? "c" : "f" }) }
         }
 
+        // photo frame: its picture, fill / whole, corner rounding
+        Frame {
+            visible: tools.visible && ed.sel?.key === "photo"
+            x: tools.x
+            y: tools.y + tools.height + 4
+            Label { raw: "PICTURE" }
+            Block { text: ed.sel?.file ? ed.sel.file.split("/").pop() : "pick…"; width: Math.min(implicitWidth, 220); onClicked: Theme.pickImage(ed.selected) }
+            Block { visible: !!ed.sel?.file; text: "change"; onClicked: Theme.pickImage(ed.selected) }
+            Sep {}
+            Block { text: ed.sel?.fit === "whole" ? "whole" : "fill"; onClicked: Theme.editDesk(ed.selected, { fit: ed.sel?.fit === "whole" ? "fill" : "whole" }) }
+            Sep {}
+            Label { raw: "CORNERS" }
+            Block { text: "-"; onClicked: Theme.editDesk(ed.selected, { round: Math.max(0, Math.min(200, ed.sel?.round ?? 18) - 6) }) }
+            Label { raw: (ed.sel?.round ?? 18) >= 999 ? "○" : String(ed.sel?.round ?? 18); color: Theme.c.fg; width: 30; horizontalAlignment: Text.AlignHCenter }
+            Block { text: "+"; onClicked: Theme.editDesk(ed.selected, { round: Math.min(200, (ed.sel?.round ?? 18) + 6) }) }
+            // on: back to the corners it had before
+            Block {
+                text: "circle"
+                on: (ed.sel?.round ?? 18) >= 999
+                onClicked: on ? Theme.editDesk(ed.selected, { round: ed.sel?.roundWas ?? 18 })
+                    : Theme.editDesk(ed.selected, { round: 999, roundWas: ed.sel?.round ?? 18 })
+            }
+        }
+
+        // notes: title, add an item (enter), its items (click one to remove)
+        Frame {
+            id: noteBar
+            visible: tools.visible && ed.sel?.key === "note"
+            x: tools.x
+            y: tools.y + tools.height + 4
+            Label { raw: "TITLE" }
+            Loader {
+                active: parent.visible
+                sourceComponent: Field {
+                    width: 140
+                    placeholder: "notes"
+                    Component.onCompleted: text = ed.sel?.text ?? ""
+                    onTextChanged: if (ed.sel && text !== (ed.sel.text ?? "")) Theme.editDesk(ed.selected, { text: text })
+                    onEscaped: stage.forceActiveFocus()
+                    onAccepted: stage.forceActiveFocus()
+                }
+            }
+            Sep {}
+            Label { raw: "ADD" }
+            Loader {
+                active: parent.visible
+                sourceComponent: Field {
+                    width: 220
+                    placeholder: "type, enter adds it"
+                    onEscaped: stage.forceActiveFocus()
+                    onAccepted: {
+                        const t = text.trim();
+                        if (t && ed.sel) Theme.editDesk(ed.selected, { items: (ed.sel.items ?? []).concat([{ t: t, done: false }]) });
+                        text = "";
+                    }
+                }
+            }
+            Block {
+                visible: (ed.sel?.items ?? []).some(i => i.done)
+                text: "clear ticked"
+                onClicked: Theme.editDesk(ed.selected, { items: (ed.sel?.items ?? []).filter(i => !i.done) })
+            }
+        }
+        Frame {
+            visible: noteBar.visible && (ed.sel?.items ?? []).length > 0
+            x: tools.x
+            y: noteBar.y + noteBar.height + 4
+            Column {
+                spacing: 2
+                Repeater {
+                    model: ed.sel?.items ?? []
+                    Block {
+                        required property var modelData
+                        required property int index
+                        text: "✕  " + modelData.t
+                        width: Math.min(implicitWidth, 420)
+                        onClicked: Theme.editDesk(ed.selected, { items: ed.sel.items.filter((_, i) => i !== index) })
+                    }
+                }
+            }
+        }
+
+        // avatar (lock screen): its picture + the name under it
+        Frame {
+            visible: tools.visible && ed.sel?.key === "avatar"
+            x: tools.x
+            y: tools.y + tools.height + 4
+            Label { raw: "PICTURE" }
+            Block { text: ed.sel?.file ? ed.sel.file.split("/").pop() : "default"; width: Math.min(implicitWidth, 200); onClicked: Theme.pickImage(ed.selected) }
+            Block { visible: !!ed.sel?.file; text: "default"; onClicked: Theme.editDesk(ed.selected, { file: "" }) }
+            Sep {}
+            Label { raw: "NAME" }
+            Loader {
+                active: parent.visible
+                sourceComponent: Field {
+                    width: 180
+                    placeholder: Quickshell.env("USER") || "name"
+                    Component.onCompleted: text = ed.sel?.text ?? ""
+                    onTextChanged: if (ed.sel && text !== (ed.sel.text ?? "")) Theme.editDesk(ed.selected, { text: text })
+                    onEscaped: stage.forceActiveFocus()
+                    onAccepted: stage.forceActiveFocus()
+                }
+            }
+        }
+
+        // countdown: what for + the date
+        Frame {
+            visible: tools.visible && ed.sel?.key === "countdown"
+            x: tools.x
+            y: tools.y + tools.height + 4
+            Label { raw: "FOR" }
+            Loader {
+                active: parent.visible
+                sourceComponent: Field {
+                    width: 160
+                    placeholder: "new year"
+                    Component.onCompleted: text = ed.sel?.text ?? ""
+                    onTextChanged: if (ed.sel && text !== (ed.sel.text ?? "")) Theme.editDesk(ed.selected, { text: text })
+                    onEscaped: stage.forceActiveFocus()
+                    onAccepted: stage.forceActiveFocus()
+                }
+            }
+            Sep {}
+            Label { raw: "DATE" }
+            Loader {
+                active: parent.visible
+                sourceComponent: Field {
+                    width: 200
+                    placeholder: "2027-01-01 or 2027-01-01 18:30"
+                    Component.onCompleted: text = ed.sel?.when ?? ""
+                    onTextChanged: if (ed.sel && text !== (ed.sel.when ?? "")) Theme.editDesk(ed.selected, { when: text })
+                    onEscaped: stage.forceActiveFocus()
+                    onAccepted: stage.forceActiveFocus()
+                }
+            }
+            Block {
+                text: "new year"
+                onClicked: Theme.editDesk(ed.selected, { when: (new Date().getFullYear() + 1) + "-01-01", text: ed.sel?.text || "new year" })
+            }
+        }
+
+        // quote: the quotes file
+        Frame {
+            visible: tools.visible && ed.sel?.key === "quote"
+            x: tools.x
+            y: tools.y + tools.height + 4
+            Label { raw: "QUOTES" }
+            Block { text: "edit quotes.txt"; onClicked: Theme.editQuotes() }
+            Label { raw: "one per line: words — who"; color: Theme.c.dim }
+        }
+
         // ---- add list for the open category, above the bottom bar
         Frame {
             id: addList
@@ -558,10 +792,13 @@ PanelWindow {
             Column {
                 spacing: 2
                 Repeater {
-                    model: Theme.deskWidgets.filter(w => w.cat === ed.addCat)
+                    // one row per card, its kinds as chips on the right (the row itself adds the first)
+                    model: Theme.deskWidgets.filter((w, i, all) => w.cat === ed.addCat && all.findIndex(o => o.key === w.key) === i)
                     Rectangle {
+                        id: addRow
                         required property var modelData
-                        width: 300
+                        readonly property var kinds: Theme.deskVariants(modelData.key)
+                        width: 360
                         height: 38
                         color: addArea.containsMouse ? Theme.c.bg_alt : "transparent"
                         border.width: addArea.containsMouse ? 1 : 0
@@ -585,6 +822,21 @@ PanelWindow {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: ed.add(modelData)
                         }
+                        Row {
+                            visible: addRow.kinds.length > 1
+                            anchors.right: parent.right
+                            anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+                            Repeater {
+                                model: addRow.kinds.length > 1 ? addRow.kinds : []
+                                Block {
+                                    required property var modelData
+                                    text: modelData.variant
+                                    onClicked: ed.add(modelData)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -603,7 +855,7 @@ PanelWindow {
             id: bottomBar
             visible: !ed.brush      // out of the way: the card may reach under it
             x: (ed.width - width) / 2
-            y: Theme.barPos === "bottom" ? ed.height - barBand.height - height - 24 : ed.height - height - 24
+            y: Theme.barPos === "bottom" && !Theme.lockMode ? ed.height - barBand.height - height - 24 : ed.height - height - 24
 
             Row {
                 id: catRow
@@ -620,8 +872,19 @@ PanelWindow {
                 }
             }
             Sep {}
+            // lock screen: which step is edited
+            Repeater {
+                model: Theme.lockMode ? [[1, "step 1: widgets"], [2, "step 2: password"]] : []
+                Block {
+                    required property var modelData
+                    text: modelData[1]
+                    on: Theme.lockStep === modelData[0]
+                    onClicked: { Theme.lockStep = modelData[0]; ed.selected = ""; ed.addCat = ""; }
+                }
+            }
             Block {
                 id: layB
+                visible: !Theme.lockMode
                 text: "preset: " + (Theme.deskLayout || "main")
                 on: ed.addCat === "#layouts"
                 onClicked: { ed.addCat = on ? "" : "#layouts"; ed.selected = ""; ed.confirmReset = false; }

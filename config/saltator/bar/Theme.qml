@@ -124,28 +124,37 @@ Singleton {
     ]
     readonly property var deskWidgets: [
         // cat = edit toolbar group, w = default width, h = default height for cards that stretch (else from content)
-        { key: "clock", cat: "time", w: 300, name: "Clock", desc: "big clock, click for timers" },
-        { key: "clock", cat: "time", w: 300, name: "Bare clock", desc: "just digits, they stretch to the box", preset: { frame: false, bare: true, h: 160, opacity: 0.8 } },
+        { key: "clock", cat: "time", w: 300, name: "Clock", variant: "normal", desc: "big clock, click for timers" },
+        { key: "clock", cat: "time", w: 300, name: "Bare clock", variant: "bare", desc: "just digits, they stretch to the box", preset: { frame: false, bare: true, h: 160, opacity: 0.8 } },
         { key: "calendar", cat: "time", w: 300, name: "Calendar", desc: "month, holidays, click a day for tasks" },
         { key: "text", cat: "time", w: 300, name: "Text", desc: "a line of your own text" },
         { key: "media", cat: "media", w: 300, name: "Now playing", desc: "cover, seek bar, controls" },
         { key: "lyrics", cat: "media", w: 300, h: 302, name: "Lyrics", desc: "synced lyrics from lrclib" },
-        { key: "cava", cat: "media", w: 300, h: 162, name: "Visualizer", desc: "blocky cava bars" },
-        { key: "cava", cat: "media", w: 300, h: 162, name: "Bare visualizer", desc: "just the bars, no card behind them", preset: { frame: false } },
+        { key: "cava", cat: "media", w: 300, h: 162, name: "Visualizer", variant: "normal", desc: "blocky cava bars" },
+        { key: "cava", cat: "media", w: 300, h: 162, name: "Bare visualizer", variant: "bare", desc: "just the bars, no card behind them", preset: { frame: false } },
         { key: "disc", cat: "media", w: 220, name: "Disc", desc: "spinning cover; click pauses, scroll skips", preset: { frame: false } },
         { key: "stats", cat: "system", w: 300, name: "System", desc: "cpu ram temp disk meters" },
         { key: "batteries", cat: "system", w: 300, name: "Batteries", desc: "every device with a battery" },
         { key: "weather", cat: "time", w: 300, name: "Weather", desc: "now + 3 days from wttr.in, set a city in the edit bar" },
-        { key: "blobclock", cat: "time", w: 160, name: "Blob clock", desc: "analog, click for timers", preset: { frame: false } },
-        { key: "blobclock", cat: "time", w: 160, name: "Bare hands", desc: "analog, just hands and four marks", preset: { frame: false, bare: true } },
+        { key: "blobclock", cat: "time", w: 160, name: "Blob clock", variant: "blob", desc: "analog, click for timers", preset: { frame: false } },
+        { key: "blobclock", cat: "time", w: 160, name: "Bare hands", variant: "bare hands", desc: "analog, just hands and four marks", preset: { frame: false, bare: true } },
         { key: "guestbook", cat: "time", w: 300, h: 200, name: "Guestbook", desc: "a sticky note anyone can scribble on" },
+        { key: "photo", cat: "media", w: 260, h: 260, name: "Photo frame", desc: "a picture you pick, rounded corners", preset: { round: 18 } },
+        { key: "note", cat: "time", w: 280, name: "Notes", desc: "a todo list: click an item to tick it" },
+        { key: "countdown", cat: "time", w: 300, name: "Countdown", desc: "days / hours until a date you set" },
+        { key: "quote", cat: "time", w: 340, name: "Quote", desc: "a line from your quotes file, new every day" },
+        // lock screen only (bar/lock.qml): the add list shows them there
+        { key: "pass", cat: "lock", w: 380, name: "Password", desc: "where you type it: dots, wrong / checking", lockOnly: true, preset: { frame: false, h: 52 } },
+        { key: "avatar", cat: "lock", w: 200, name: "Avatar", desc: "your picture and name", lockOnly: true, preset: { frame: false } },
+        { key: "date", cat: "lock", w: 360, name: "Date", desc: "MONDAY, 21 DECEMBER", lockOnly: true, preset: { frame: false } },
+        { key: "hint", cat: "lock", w: 300, name: "Hint", desc: "press any key / type to unlock", lockOnly: true, preset: { frame: false } },
         { key: "activity", cat: "system", w: 580, minW: 580, minH: 200, name: "Activity", desc: "pfp + a year of PC time or github" },
     ]
     readonly property var deskCats: [
         { key: "time", name: "TIME & TEXT" },
         { key: "media", name: "MEDIA" },
         { key: "system", name: "SYSTEM" },
-    ]
+    ].concat(lockMode ? [{ key: "lock", name: "LOCK" }] : [])
     readonly property var barZones: ["left", "center", "right"]
     readonly property var deskZones: ["left", "right"]
 
@@ -178,6 +187,18 @@ Singleton {
     // ---- desktop widgets: [{id, key, out ("" = every screen), x, y, ax, ay, w, h, scale, opacity, frame, text}]
     // x / y are the distance from the left / top edge, or from the right / bottom one when ax / ay is 1
     // (picked on drop by the screen half the card sits in, so cards on "every screen" keep to their edge)
+    // kinds of one card (clock: normal / bare), picked in the editor's name dropdown
+    function deskVariants(key) { return deskWidgets.filter(w => w.key === key); }
+    // a card's kind: the one whose preset's bare / frame it has (bare clocks set both, so bare is asked first)
+    function deskVariantOf(inst) {
+        const vs = deskVariants(inst.key);
+        const has = (v, k) => v.preset?.[k] !== undefined && v.preset[k] === (inst[k] ?? (k === "frame"));
+        return vs.find(v => has(v, "bare")) ?? vs.find(v => v.preset?.bare === undefined && (inst.bare ?? false) === false && has(v, "frame"))
+            ?? vs.find(v => !v.preset?.bare && v.preset?.frame === undefined) ?? vs[0];
+    }
+    function setDeskVariant(id, v) {
+        editDesk(id, Object.assign({ bare: false, frame: true, opacity: 1, h: v.h || 0 }, v.preset || {}));
+    }
     function deskInfo(key) { return deskWidgets.find(w => w.key === key) || { key: key, w: 300, name: key }; }
     function newDesk(key, extra) {
         const info = deskInfo(key);
@@ -218,16 +239,61 @@ Singleton {
         watchChanges: true
         onFileChanged: wallSettle.restart()
     }
-    Timer { id: wallSettle; interval: 500; onTriggered: theme.wallRev++ }
+    Timer { running: true; interval: 1500; onTriggered: theme.cutNeed() }
+    Timer { id: wallSettle; interval: 500; onTriggered: { theme.wallRev++; theme.cutNeed(); } }
+    // auto erase (card inst.auto): the wallpaper's subject cut out by cutout.py (rembg, own venv) as a white + alpha
+    // mask, once per wallpaper; EraseLayer draws the wallpaper through it over the card
+    readonly property bool cutWanted: !wallMoves && deskList.some(w => w.auto)
+    // what finds the subject, per wallpaper (settings.cut_kinds): auto (anime, else photo, else depth) / anime / photo
+    // / depth:N (everything nearer than N, 0..100; plain "depth" = where near and far split)
+    readonly property string cutKind: (settings.cut_kinds || {})[wall] ?? "auto"
+    readonly property string cutFamily: cutKind.split(":")[0]
+    // what the last cut used ("anime" / "photo" / "depth") and its depth level, from cutout.py's stdout
+    property var cutInfo: ({})
+    function setCutKind(k) { set("cut_kinds", Object.assign({}, settings.cut_kinds || {}, { [wall]: k })); }
+    readonly property string cutFile: wall ? home + "/.cache/saltator/cutout/" + Qt.md5(cutKind === "auto" ? wall : wall + "|" + cutKind) + ".png" : ""
+    property string cutReady: ""        // cutFile once it exists
+    property int cutRev: 0
+    property string cutError: ""
+    readonly property bool cutBusy: cutProc.running
+    onCutWantedChanged: cutNeed()
+    onCutFileChanged: cutNeed()
+    function cutNeed() {
+        if (!cutWanted || !cutFile) return;
+        if (cutProc.running) { cutProc.again = true; return; }
+        cutProc.target = cutFile;
+        cutProc.kind = cutKind;
+        cutProc.running = true;
+    }
+    Process {
+        id: cutProc
+        property string target: ""
+        property bool again: false
+        property string kind: "auto"
+        command: [theme.home + "/.local/share/saltator/cutout-env/bin/python", "-I", theme.home + "/.config/saltator/cutout.py",
+            theme.home + "/.local/state/saltator/wall.png", target, kind]
+        stderr: StdioCollector { id: cutErr }
+        stdout: StdioCollector { onStreamFinished: { try { theme.cutInfo = JSON.parse(text); } catch (e) { theme.cutInfo = {}; } } }
+        onExited: code => {
+            if (code === 0) { theme.cutReady = target; theme.cutRev++; theme.cutError = ""; }
+            // 4: nothing clearly stands out (landscapes): an empty mask, nothing drawn
+            else if (code === 4) { theme.cutReady = ""; theme.cutError = "none"; }
+            else theme.cutError = code === 3 || code === 127 || code === -1 ? "setup" : "failed";
+            // the wallpaper changed while it ran: once more for the new one
+            if (again) { again = false; Qt.callLater(theme.cutNeed); }
+        }
+    }
     readonly property var deskLayouts: settings.desk_layouts || []
     function hasLayout(name) { return name === "" || deskLayouts.some(l => l.name === name); }
     readonly property string deskDefault: hasLayout(settings.desk_layout || "") ? settings.desk_layout || "" : ""
     readonly property bool deskPinned: { const n = (settings.desk_walls || {})[wall]; return n !== undefined && hasLayout(n); }
     readonly property string deskLayout: deskPinned ? settings.desk_walls[wall] : deskDefault
     readonly property var mainDesk: settings.desktop_widgets || deskFromLayout(layout("desktop_layout"))
-    readonly property var deskList: deskLayout ? deskLayouts.find(l => l.name === deskLayout)?.widgets ?? mainDesk : mainDesk
+    readonly property var deskList: lockMode ? lockCards(lockStep)
+        : deskLayout ? deskLayouts.find(l => l.name === deskLayout)?.widgets ?? mainDesk : mainDesk
     readonly property bool deskOwn: deskPinned && !Object.entries(settings.desk_walls).some(([w, n]) => w !== wall && n === deskLayout)
     function setDeskList(list) {
+        if (lockMode) { lockPatch({ ["cards" + lockStep]: list }); return; }
         if (wall && !deskOwn) { forkDesk("", list); return; }
         if (!deskLayout) set("desktop_widgets", list);
         else set("desk_layouts", deskLayouts.map(l => l.name === deskLayout ? { name: l.name, widgets: list } : l));
@@ -298,7 +364,121 @@ Singleton {
         onTriggered: theme.clockTestDigit = (theme.clockTestDigit + 1) % 10
     }
 
-    function desk(key) { return deskList.some(w => w.key === key); }
+    // photo frame: pick its picture with zenity. The editor (an overlay) would cover the dialog: it closes meanwhile
+    property string deskPick: ""
+    property bool pickBack: false
+    readonly property bool picking: picker.running
+    function pickImage(id) {
+        if (picker.running) return;
+        deskPick = id;
+        pickBack = deskEdit;
+        deskEdit = false;
+        picker.running = true;
+    }
+    Process {
+        id: picker
+        command: ["zenity", "--file-selection", "--title=saltator photo", "--filename=" + theme.home + "/Pictures/",
+                  "--file-filter=images | *.png *.jpg *.jpeg *.webp *.gif *.bmp *.PNG *.JPG *.JPEG *.GIF *.WEBP"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const p = text.trim();
+                if (p) theme.editDesk(theme.deskPick, { file: p });
+                if (theme.pickBack) theme.deskEdit = true;
+            }
+        }
+    }
+    // quote card: one per line in this file ("words — who"); made with a few on first use
+    readonly property string quotesFile: home + "/.config/saltator/quotes.txt"
+    function editQuotes() {
+        Quickshell.execDetached(["sh", "-c", 'f="$1"; [ -s "$f" ] || printf "%s\n" "$2" > "$f"; exec xdg-open "$f"', "sh", quotesFile, defaultQuotes.join("\n")]);
+    }
+    readonly property var defaultQuotes: [
+        "The only way to do great work is to love what you do. — Steve Jobs",
+        "Simplicity is prerequisite for reliability. — Edsger Dijkstra",
+        "Stay hungry, stay foolish. — Whole Earth Catalog",
+        "Well done is better than well said. — Benjamin Franklin",
+        "It always seems impossible until it's done. — Nelson Mandela",
+        "Talk is cheap. Show me the code. — Linus Torvalds",
+        "Whether you think you can, or you think you can't, you're right. — Henry Ford",
+        "Fall seven times, stand up eight. — Japanese proverb",
+    ]
+
+    function desk(key) { return lockMode ? lockCards(1).concat(lockCards(2)).some(w => w.key === key) : deskList.some(w => w.key === key); }
+
+    // ---- lock screen. Its own process (bar/lock.qml, SALTATOR_LOCK=1) runs these same cards: step 1 (widgets)
+    // and step 2 (password) each have a list in ~/.config/saltator/lock.json (cards1 / cards2), edited with the
+    // desktop editor (`saltator lock edit`). The bar reads the file too, to keep the blurred backgrounds ready
+    readonly property bool lockMode: Quickshell.env("SALTATOR_LOCK") === "1"
+    readonly property bool lockEditing: lockMode && Quickshell.env("SALTATOR_LOCK_EDIT") === "1"
+    // the step deskList is (runtime: the one showing, starts at 2 when there's no widgets step; editor: the one edited)
+    property int lockStep: !lockEditing && lockCfg.steps === false ? 2 : 1
+    property var lockSaved: ({})
+    FileView {
+        id: lockFile
+        path: theme.home + "/.config/saltator/lock.json"
+        blockLoading: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { const j = JSON.parse(text()); if (j && typeof j === "object") theme.lockSaved = j; } catch (e) {} }
+    }
+    readonly property var lockCfg: Object.assign({
+        blur1: Math.min(100, (settings.lock_blur_strength ?? 65) + 40),
+        blur2: settings.lock_blur_strength ?? 65,
+        dim1: 25, dim2: 40, steps: true, back: 20,
+    }, lockSaved)
+    function lockPatch(p) {
+        if (!lockEditing) return;
+        const next = Object.assign({}, lockSaved, p);
+        lockSaved = next;
+        lockFile.setText(JSON.stringify(next, null, 1) + "\n");
+    }
+    function lockCards(step) { return lockSaved["cards" + step] ?? lockDefaults(step); }
+    // first run: step 1 from the old lock widgets (centers as screen shares -> edge distances), step 2 = time + password
+    function lockDefaults(step) {
+        const card = (key, cx, cy, w, h, extra) => {
+            const x = cx * 1920 - w / 2, y = cy * 1080 - h / 2;
+            return newDesk(key, Object.assign({ id: key + "-lock" + step + "-" + Math.round(cx * 100) + Math.round(cy * 100),
+                x: Math.round(cx > 0.5 ? 1920 - x - w : x), ax: cx > 0.5 ? 1 : 0,
+                y: Math.round(cy > 0.5 ? 1080 - y - h : y), ay: cy > 0.5 ? 1 : 0 }, extra || {}));
+        };
+        if (step === 2)
+            return [card("clock", 0.5, 0.36, 420, 120, { frame: false, scale: 1.4 }), card("pass", 0.5, 0.56, 380, 60, {})];
+        const map = { clock: ["clock", { frame: false }], tall: ["clock", { frame: false, bare: true, h: 300, w: 300 }],
+            media: ["media", {}], disc: ["disc", { frame: false }], text: ["text", {}], hint: ["hint", { frame: false }],
+            date: ["date", { frame: false }] };
+        const old = Array.isArray(lockSaved.widgets) ? lockSaved.widgets
+            : [{ key: "clock", x: 0.5, y: 0.4 }, { key: "media", x: 0.5, y: 0.6 }, { key: "hint", x: 0.5, y: 0.955 }];
+        return old.filter(o => map[o.key]).map(o => {
+            const [key, extra] = map[o.key];
+            const info = deskInfo(key);
+            const w = extra.w ?? info.w, h = extra.h ?? info.h ?? 120;
+            return card(key, o.x, o.y, w, h, Object.assign({}, extra, o.text ? { text: o.text } : {}));
+        });
+    }
+    // typed password + PAM state, shared by every screen's password card
+    property string lockPw: ""
+    property string lockStatus: ""          // "" | "checking" | "wrong" | PAM message
+    property int lockFails: 0
+    readonly property string avatarFile: settings.activity_avatar || home + "/.face"
+
+    // both steps' backgrounds, blurred + dimmed once by magick (the same picture erased card parts show):
+    // ~/.cache/saltator/lock-bg-<blur>-<dim>.png, remade when wall.png is newer
+    function lockBgPath(step) { return home + "/.cache/saltator/lock-bg-" + (lockCfg["blur" + step] ?? 0) + "-" + (lockCfg["dim" + step] ?? 0) + ".png"; }
+    property int lockBgRev: 0
+    function lockBgUrl(step) { return "file://" + lockBgPath(step) + "?" + lockBgRev + "-" + wallRev; }
+    readonly property string lockBgWant: [1, 2].map(s => (lockCfg["blur" + s] ?? 0) + "/" + (lockCfg["dim" + s] ?? 0)).join(" ") + " " + wallRev
+    onLockBgWantChanged: lockBgTimer.restart()
+    Timer { id: lockBgTimer; interval: 600; running: true; onTriggered: { if (lockBgProc.running) restart(); else lockBgProc.running = true; } }
+    Process {
+        id: lockBgProc
+        command: ["sh", "-c", 'w="$1"; shift; mkdir -p "${1%/*}"; while [ $# -ge 4 ]; do o=$1; if [ ! "$o" -nt "$w" ]; then magick "$w" -resize "$2%" -blur "0x$3" -resize "1920x1080!" -modulate "$4,80" "$o.$$.png" && mv "$o.$$.png" "$o"; fi; shift 4; done',
+            "sh", theme.home + "/.local/state/saltator/wall.png"].concat(...[1, 2].map(s => {
+                const b = (theme.lockCfg["blur" + s] ?? 0) / 100;
+                return [theme.lockBgPath(s), String(Math.max(3, Math.round(100 * Math.pow(0.12, b)))), String(Math.round(b * 8 * 10) / 10), String(100 - (theme.lockCfg["dim" + s] ?? 0))];
+            }))
+        onExited: theme.lockBgRev++
+    }
     // timer / calendar popups open beside the card: { left, top, side margin }
     function deskBeside(key) {
         const w = deskList.find(d => d.key === key);
@@ -615,7 +795,7 @@ Singleton {
     }
     Timer { id: flipBack; interval: 30000; onTriggered: theme.flipped = false }
     Timer {
-        running: theme.settings.fun_flip === true
+        running: theme.settings.fun_flip === true && !theme.lockMode
         interval: (2 + Math.random() * 18) * 3600000
         repeat: true
         onTriggered: { theme.flip(); interval = (20 + Math.random() * 8) * 3600000; }
@@ -652,7 +832,7 @@ Singleton {
         interval: 400
         running: true
         onTriggered: {
-            if (theme.filterWanted === theme.filterApplied || theme.compositor !== "umbriel") return;
+            if (theme.lockMode || theme.filterWanted === theme.filterApplied || theme.compositor !== "umbriel") return;
             // a fresh start with nothing to undo: leave the compositor alone
             if (theme.filterApplied === "" && theme.filterWanted === "off") { theme.filterApplied = "off"; return; }
             theme.filterApplied = theme.filterWanted;
@@ -705,7 +885,7 @@ Singleton {
         onExited: theme.trophyGen++
     }
     onTrophyKeyChanged: trophyTimer.restart()
-    Timer { id: trophyTimer; interval: 500; running: true; onTriggered: if (!trophyProc.running) trophyProc.running = true; else restart() }
+    Timer { id: trophyTimer; interval: 500; running: !theme.lockMode; onTriggered: if (!trophyProc.running) trophyProc.running = true; else restart() }
 
     // achievements: ~/.local/state/saltator/achievements.json { got: {id: ms}, count: {name: n} };
     // a new one pops up as a notification
@@ -796,6 +976,7 @@ Singleton {
     property var achWaiting: []
     onAchReadyChanged: { const w = achWaiting; achWaiting = []; for (const id of w) achieve(id); }
     function achieve(id) {
+        if (lockMode) return;
         if (!achReady) { if (!achWaiting.includes(id)) achWaiting = achWaiting.concat([id]); return; }
         if (ach.got[id]) return;
         const a = achievementList.find(x => x.id === id);
@@ -809,6 +990,7 @@ Singleton {
     }
     // counts toward an achievement (settings opens); reaching goal -> achieve(id)
     function bump(name, by, goal, id) {
+        if (lockMode) return;
         if (!achReady) return;
         const n = (ach.count[name] || 0) + by;
         ach = { got: ach.got, count: Object.assign({}, ach.count, { [name]: n }) };
@@ -819,6 +1001,7 @@ Singleton {
     function count(name) { return ach.count[name] || 0; }
     // marks one of a set (pranks tried, screensavers watched): all of them -> achieve(id)
     function collect(set, item, all, id) {
+        if (lockMode) return;
         if (!achReady) return;
         const key = set + ":" + item;
         if (!ach.count[key]) ach = { got: ach.got, count: Object.assign({}, ach.count, { [key]: 1 }) };

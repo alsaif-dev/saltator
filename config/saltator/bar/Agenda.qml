@@ -111,6 +111,8 @@ Singleton {
         repeat: true
         onTriggered: {
             agenda.now = Date.now();
+            // the lock screen process (SALTATOR_LOCK) only shows timers: the bar rings and saves them
+            if (agenda.guest) return;
             const due = agenda.items.filter(i => i.due && !i.fired && i.due <= agenda.now && !(i.kind === "task" && i.done));
             if (!due.length) return;
             due.forEach(agenda.ring);
@@ -140,5 +142,6 @@ Singleton {
     // refresh holidays at start and every 3h
     Process { id: sync; command: ["python3", "-I", Quickshell.env("HOME") + "/.config/saltator/cal.py", "sync"] }
     function refresh() { sync.running = true; }
-    Timer { interval: 3 * 3600000; running: true; repeat: true; triggeredOnStart: true; onTriggered: sync.running = true }
+    readonly property bool guest: Quickshell.env("SALTATOR_LOCK") === "1"
+    Timer { interval: 3 * 3600000; running: !agenda.guest; repeat: true; triggeredOnStart: true; onTriggered: sync.running = true }
 }

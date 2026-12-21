@@ -31,7 +31,8 @@ Item {
         id: loader
         width: parent.width
         sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity, guestbook: cGuestbook, weather: cWeather,
-            blobclock: cBlobClock, disc: cDisc })[dw.key] ?? null
+            blobclock: cBlobClock, disc: cDisc,
+            photo: cPhoto, note: cNote, countdown: cCountdown, quote: cQuote, pass: cPass, avatar: cAvatar, hint: cHint, date: cDate })[dw.key] ?? null
     }
 
     // erased parts (editor > erase)
@@ -39,7 +40,10 @@ Item {
     property real originY: y
     property var strokeNow: null
     Loader {
-        active: !Theme.wallMoves && (!!dw.inst.erase?.length || !!dw.strokeNow)
+        // auto: also the wallpaper's subject (Theme.cutReady), once it's cut out
+        readonly property string cut: dw.inst.auto && Theme.cutReady && Theme.cutReady === Theme.cutFile ? Theme.cutReady : ""
+        active: !Theme.wallMoves && (!!dw.inst.erase?.length || !!dw.strokeNow || !!cut)
+        id: eraseLoader
         sourceComponent: EraseLayer {
             width: dw.width; height: dw.height
             strokes: dw.inst.erase ?? []
@@ -49,6 +53,8 @@ Item {
             screenW: dw.ctx.modelData.width; screenH: dw.ctx.modelData.height
             dim: dw.editing
             stretch: dw.bare && dw.key === "clock"
+            cut: eraseLoader.cut
+            wallSrc: dw.ctx.eraseSrc ?? ""
         }
     }
 
@@ -656,6 +662,416 @@ Item {
         }
     }
     // ---- text: one line (wraps) of the user's own words, edited in the edit toolbar
+
+    // ---- photo frame: inst.file, its corners rounded (inst.round px), fills the box (cropped) or shows whole
+    // (inst.fit "whole"). Drawn on a Canvas: the software renderer can't clip to round corners. gifs show still
+    Component {
+        id: cPhoto
+        Card {
+            id: ph
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            readonly property string file: dw.inst.file ?? ""
+            Canvas {
+                id: phc
+                width: parent.width
+                height: ph.availH > 0 ? ph.availH : width
+                opacity: Math.max(0.1, dw.inst.photoOpacity ?? 1)
+                readonly property string src: ph.file ? "file://" + ph.file.split("/").map(encodeURIComponent).join("/") : ""
+                readonly property real r: Math.min(dw.inst.round ?? 18, width / 2, height / 2)
+                readonly property bool whole: dw.inst.fit === "whole"
+                property string held: ""
+                property bool failed: false
+                function grab() {
+                    if (held && held !== src) unloadImage(held);
+                    held = src;
+                    failed = false;
+                    if (src) loadImage(src);
+                    requestPaint();
+                }
+                onSrcChanged: if (available) grab()
+                onAvailableChanged: if (available) grab()
+                onImageLoaded: requestPaint()
+                onRChanged: requestPaint()
+                onWholeChanged: requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onPaint: {
+                    const g = getContext("2d");
+                    g.reset();
+                    const w = width, h = height, r = Math.max(0, phc.r);
+                    g.beginPath();
+                    g.moveTo(r, 0); g.arcTo(w, 0, w, h, r); g.arcTo(w, h, 0, h, r); g.arcTo(0, h, 0, 0, r); g.arcTo(0, 0, w, 0, r);
+                    g.closePath();
+                    if (!src || !isImageLoaded(src)) {
+                        g.fillStyle = String(Theme.c.bg_alt);
+                        g.fill();
+                        return;
+                    }
+                    const im = g.createImageData(src);
+                    const iw = im.width, ih = im.height;
+                    if (!iw || !ih) { failed = true; return; }
+                    const k = whole ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih);
+                    const dw_ = iw * k, dh = ih * k, x = (w - dw_) / 2, y = (h - dh) / 2;
+                    if (whole) {
+                        // round the picture's own corners, not the empty box
+                        const rr = Math.min(r, dw_ / 2, dh / 2);
+                        g.beginPath();
+                        g.moveTo(x + rr, y); g.arcTo(x + dw_, y, x + dw_, y + dh, rr); g.arcTo(x + dw_, y + dh, x, y + dh, rr);
+                        g.arcTo(x, y + dh, x, y, rr); g.arcTo(x, y, x + dw_, y, rr);
+                        g.closePath();
+                    }
+                    g.clip();
+                    g.drawImage(src, x, y, dw_, dh);
+                }
+                GradText {
+                    visible: !ph.file || phc.failed
+                    anchors.centerIn: parent
+                    width: parent.width - 16
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    raw: !ph.file ? "pick a picture in the edit bar" : "can't open " + ph.file.split("/").pop()
+                    font.family: Theme.font; font.pixelSize: 13
+                    color: Theme.c.fg
+                }
+            }
+        }
+    }
+
+    // ---- notes: inst.items [{t, done}], click one to tick it; items are added / removed in the edit bar
+    Component {
+        id: cNote
+        Card {
+            id: nc
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            readonly property var items: dw.inst.items ?? []
+            title: (dw.inst.text || "NOTES").toUpperCase() + (items.length ? "  ·  " + items.filter(i => i.done).length + "/" + items.length : "")
+            Column {
+                width: parent.width
+                spacing: 4
+                GradText {
+                    visible: !nc.items.length
+                    raw: "nothing yet: add items in the edit bar"
+                    font.family: Theme.font; font.pixelSize: 13
+                    color: Theme.c.dim
+                }
+                Repeater {
+                    model: nc.items
+                    Item {
+                        id: row
+                        required property var modelData
+                        required property int index
+                        width: parent.width
+                        height: Math.max(18, itemText.implicitHeight)
+                        Rectangle {
+                            id: box
+                            y: 3
+                            width: 12; height: 12
+                            color: row.modelData.done ? Theme.c.fg : "transparent"
+                            border.width: 2
+                            border.color: rowArea.containsMouse ? Theme.c.bright : Theme.c.fg
+                        }
+                        GradText {
+                            id: itemText
+                            x: 22
+                            width: parent.width - 22
+                            wrapMode: Text.WordWrap
+                            raw: row.modelData.t
+                            font.family: Theme.font; font.pixelSize: 13
+                            font.strikeout: !!row.modelData.done
+                            color: row.modelData.done ? Theme.c.dim : Theme.c.bright
+                        }
+                        MouseArea {
+                            id: rowArea
+                            anchors.fill: parent
+                            enabled: !dw.editing
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Theme.editDesk(dw.inst.id, { items: nc.items.map((it, i) => i === row.index ? { t: it.t, done: !it.done } : it) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- countdown: to inst.when ("2027-01-01" or "2027-01-01 18:30"), inst.text = what for; past dates count up
+    Component {
+        id: cCountdown
+        Card {
+            id: cd
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            readonly property var when: {
+                const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$/.exec((dw.inst.when ?? "").trim());
+                return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0)) : null;
+            }
+            readonly property real remain: when ? when.getTime() - ctx.now.getTime() : 0
+            readonly property real abs: Math.abs(remain)
+            readonly property int days: Math.floor(abs / 86400000)
+            readonly property int hours: Math.floor(abs % 86400000 / 3600000)
+            readonly property int mins: Math.floor(abs % 3600000 / 60000)
+            title: (dw.inst.text || "COUNTDOWN").toUpperCase() + (when && remain < 0 ? "  ·  " + Theme.tr("SINCE") : "")
+            Column {
+                width: parent.width
+                spacing: 4
+                Row {
+                    visible: !!cd.when
+                    spacing: 14
+                    Repeater {
+                        model: cd.when ? [[cd.days, "days"], [cd.hours, "hours"], [cd.mins, "min"]] : []
+                        Column {
+                            required property var modelData
+                            GradText {
+                                raw: String(modelData[0]).padStart(2, "0")
+                                font.family: Theme.font; font.pixelSize: 39; font.bold: true
+                                color: Theme.c.bright
+                            }
+                            GradText {
+                                raw: modelData[1]
+                                font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 2
+                                color: Theme.c.mid
+                            }
+                        }
+                    }
+                }
+                GradText {
+                    visible: !!cd.when
+                    raw: cd.when ? Theme.fmt(cd.when, cd.when.getHours() || cd.when.getMinutes() ? "d MMMM yyyy, HH:mm" : "d MMMM yyyy") : ""
+                    font.family: Theme.font; font.pixelSize: 13
+                    color: Theme.c.fg
+                }
+                GradText {
+                    visible: !cd.when
+                    raw: "set a date in the edit bar"
+                    font.family: Theme.font; font.pixelSize: 13
+                    color: Theme.c.dim
+                }
+            }
+        }
+    }
+
+    // ---- quote: a line from ~/.config/saltator/quotes.txt ("words — who"), the same all day; click for another
+    Component {
+        id: cQuote
+        Card {
+            id: qc
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            clickable: true
+            property int extra: 0
+            onClicked: extra++
+            FileView {
+                id: qf
+                path: Theme.quotesFile
+                watchChanges: true
+                onFileChanged: reload()
+                printErrors: false
+            }
+            readonly property var lines: {
+                const own = qf.loaded ? qf.text().split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("#")) : [];
+                return own.length ? own : Theme.defaultQuotes;
+            }
+            readonly property string day: Theme.fmt(ctx.now, "yyyyMMdd")
+            readonly property string line: {
+                let h = 7;
+                for (const ch of day + dw.inst.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+                return lines[(h + extra) % lines.length];
+            }
+            readonly property var parts: line.split(/\s+[—–-]\s+(?=[^—–-]+$)/)
+            Column {
+                width: parent.width
+                spacing: 8
+                GradText {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    raw: "“" + qc.parts[0] + "”"
+                    font.family: Theme.font; font.pixelSize: 20; font.bold: true
+                    color: Theme.c.bright
+                }
+                GradText {
+                    visible: qc.parts.length > 1
+                    width: parent.width
+                    horizontalAlignment: Text.AlignRight
+                    raw: "— " + (qc.parts[1] ?? "")
+                    font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 1
+                    color: Theme.c.mid
+                }
+            }
+        }
+    }
+
+    // ---- lock screen cards (bar/lock.qml). pass: the typed password as blocks, shakes on a wrong one
+    Component {
+        id: cPass
+        Card {
+            id: pc
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            readonly property bool wrong: Theme.lockStatus === "wrong"
+            Item {
+                width: parent.width
+                height: pc.availH > 0 ? pc.availH : 48
+                Rectangle {
+                    id: pbox
+                    width: parent.width
+                    height: parent.height
+                    color: pc.wrong ? Theme.c.fg : Theme.c.bg
+                    border.width: 2
+                    border.color: Theme.c.fg
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 5
+                        Repeater {
+                            model: Math.min(Theme.lockPw.length, Math.max(1, Math.floor((pbox.width - 20) / 15)))
+                            Rectangle { width: 10; height: 14; color: Theme.c.bright }
+                        }
+                    }
+                    GradText {
+                        visible: !Theme.lockPw
+                        anchors.centerIn: parent
+                        raw: dw.editing ? "your password goes here"
+                            : pc.wrong ? "wrong password" + (Theme.lockFails > 1 ? "  ·  " + Theme.lockFails + " " + Theme.tr("tries") : "")
+                            : Theme.lockStatus === "checking" ? "checking..."
+                            : Theme.lockStatus || "type your password"
+                        font.family: Theme.font; font.pixelSize: 13
+                        color: pc.wrong ? Theme.c.bg : Theme.c.dim
+                    }
+                }
+                SequentialAnimation {
+                    id: shake
+                    NumberAnimation { target: pbox; property: "x"; to: -12; duration: 50 }
+                    NumberAnimation { target: pbox; property: "x"; to: 12; duration: 70 }
+                    NumberAnimation { target: pbox; property: "x"; to: -6; duration: 60 }
+                    NumberAnimation { target: pbox; property: "x"; to: 0; duration: 50 }
+                }
+                Connections {
+                    target: Theme
+                    function onLockFailsChanged() { shake.start(); }
+                }
+            }
+        }
+    }
+
+    // avatar: inst.file (else settings.activity_avatar / ~/.face) as a circle, inst.text (else your user name) under it
+    Component {
+        id: cAvatar
+        Card {
+            id: av
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            readonly property string file: dw.inst.file || Theme.avatarFile
+            Column {
+                width: parent.width
+                spacing: 10
+                Canvas {
+                    id: avc
+                    readonly property real side: Math.max(24, Math.min(parent.width, av.availH > 0 ? av.availH - 30 : parent.width))
+                    width: side; height: side
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    readonly property string src: "file://" + av.file.split("/").map(encodeURIComponent).join("/")
+                    property string held: ""
+                    property bool ok: false
+                    function grab() {
+                        if (held && held !== src) unloadImage(held);
+                        held = src;
+                        loadImage(src);
+                        requestPaint();
+                    }
+                    onSrcChanged: if (available) grab()
+                    onAvailableChanged: if (available) grab()
+                    onImageLoaded: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onPaint: {
+                        const g = getContext("2d");
+                        g.reset();
+                        const w = width;
+                        g.beginPath();
+                        g.arc(w / 2, w / 2, w / 2 - 2, 0, 2 * Math.PI);
+                        g.closePath();
+                        g.fillStyle = String(Theme.c.bg_alt);
+                        g.fill();
+                        const im = isImageLoaded(src) ? g.createImageData(src) : null;
+                        ok = !!im && im.width > 0;
+                        if (ok) {
+                            g.save();
+                            g.clip();
+                            const k = Math.max(w / im.width, w / im.height);
+                            g.drawImage(src, (w - im.width * k) / 2, (w - im.height * k) / 2, im.width * k, im.height * k);
+                            g.restore();
+                        }
+                        g.lineWidth = 3;
+                        g.strokeStyle = String(Theme.c.fg);
+                        g.beginPath();
+                        g.arc(w / 2, w / 2, w / 2 - 2, 0, 2 * Math.PI);
+                        g.stroke();
+                    }
+                    GradText {
+                        visible: !avc.ok
+                        anchors.centerIn: parent
+                        raw: (dw.inst.text || Quickshell.env("USER") || "?").charAt(0).toUpperCase()
+                        font.family: Theme.font; font.pixelSize: Math.round(avc.side * 0.4); font.bold: true
+                        color: Theme.c.bright
+                    }
+                }
+                GradText {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    raw: dw.inst.text || Quickshell.env("USER") || ""
+                    font.family: Theme.font; font.pixelSize: 20; font.bold: true
+                    color: Theme.c.bright
+                }
+            }
+        }
+    }
+
+    // date: one spaced-out line, like the old lock's
+    Component {
+        id: cDate
+        Card {
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            GradText {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                raw: Theme.fmt(ctx.now, "dddd, d MMMM").toUpperCase()
+                font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 4
+                color: Theme.c.bright
+            }
+        }
+    }
+
+    // hint: what to do next (inst.text replaces it)
+    Component {
+        id: cHint
+        Card {
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            GradText {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                raw: dw.inst.text || (Theme.lockStep === 2 || ctx.step === 2 ? "enter unlocks  ·  esc goes back" : "press any key to unlock")
+                font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 2
+                color: Theme.c.fg
+            }
+        }
+    }
 
     // ---- weather: now + 3 days from wttr.in (inst.city, empty = where your IP is; inst.units c | f), every 30 min
     Component {

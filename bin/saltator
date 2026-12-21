@@ -700,25 +700,35 @@ print(",".join(a["id"] for a in d.get("apps", d) if on and a.get("installed") an
     bright)
         if [[ ${2:-} == fresh ]]; then ddc_buses fresh; else bright "${2:-get}" "${3:-all}"; fi
         ;;
+    cutout-setup)
+        # widget editor "auto" erase: cuts the wallpaper's subject out with rembg (own venv, ~400 MB with its model)
+        env=~/.local/share/saltator/cutout-env
+        command -v uv >/dev/null || { echo "needs uv (pacman -S uv / xbps-install uv)"; exit 1; }
+        [[ -x $env/bin/python ]] || uv venv -q --python 3.12 "$env"
+        VIRTUAL_ENV=$env uv pip install -q "rembg[cpu]" && echo "done: auto erase works now (the model downloads on first use)"
+        ;;
     lyrics) detach foot --app-id saltator-lyrics -o font=CozetteVector:size=13 sptlrx ;;
     music) pgrep -x spotify_player >/dev/null && { log "spotify_player already running"; exit 0; }; detach foot --app-id saltator-music spotify_player ;;
     launcher)
         # quickshell launcher in the bar; rofi if the bar isn't running
         quickshell ipc -p "$BARQML" call saltator launcher "${2:-}" >/dev/null 2>&1 || { pkill -x rofi || rofi -show drun -theme "$SALTATOR/rofi.rasi"; } ;;
     lock)
-        lockqml=$SALTATOR/lock/shell.qml
-        # the idle lock is started by the bar, which runs with QT_QUICK_BACKEND=software: without the GPU
-        # the wallpaper blur (MultiEffect) isn't drawn, so the lock screen gets the GPU path like Mod+L's
+        # the lock runs the bar's own cards (bar/lock.qml, SALTATOR_LOCK=1); the old standalone lock/shell.qml
+        # stays as the fallback if the new one can't start
+        lockqml=$SALTATOR/bar/lock.qml
+        oldqml=$SALTATOR/lock/shell.qml
+        export SALTATOR_LOCK=1
+        # the idle lock is started by the bar, which runs with QT_QUICK_BACKEND=software: the lock gets the GPU path
         unset QT_QUICK_BACKEND
         if [[ ${2:-} == preview ]]; then SALTATOR_LOCK_PREVIEW=1 detach quickshell -p "$lockqml"; exit 0; fi
-        # layout editor (saves ~/.config/saltator/lock.json), on one output
+        # layout editor: the desktop editor on the lock's cards (saves ~/.config/saltator/lock.json), on one output
         if [[ ${2:-} == edit ]]; then SALTATOR_LOCK_EDIT=1 SALTATOR_LOCK_OUTPUT=${3:-} detach quickshell -p "$lockqml"; exit 0; fi
         # flock = one lock screen at a time (held by the running locker)
         flock -n "$STATE/lock.lock" true || exit 0
         detach flock -n "$STATE/lock.lock" quickshell -p "$lockqml"
-        # never leave the session open: if the locker died right away, try once more
+        # never leave the session open: if the locker died right away, the old lock screen takes over
         sleep 2
-        flock -n "$STATE/lock.lock" true && { log "lock screen died, retrying"; detach flock -n "$STATE/lock.lock" quickshell -p "$lockqml"; }
+        flock -n "$STATE/lock.lock" true && { log "lock screen died, falling back to the old one"; detach flock -n "$STATE/lock.lock" quickshell -p "$oldqml"; }
         exit 0 ;;
     shot)
         mkdir -p ~/Pictures/Screenshots

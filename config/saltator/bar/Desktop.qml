@@ -19,7 +19,13 @@ Scope {
     readonly property var now: clock.date
 
     // this screen's cards; the Repeaters only rebuild when one is added / removed, moves just rebind
-    readonly property var mine: Theme.deskList.filter(w => !w.out || w.out === modelData.name)
+    // lock screen (bar/lock.qml): no window of its own, the lock surface shows the cards of `step`
+    property bool headless: false
+    property int step: 0
+    readonly property var mine: (step ? Theme.lockCards(step) : Theme.deskList).filter(w => !w.out || w.out === modelData?.name)
+    // what erased card parts show: the wallpaper, on the lock its blurred step background
+    readonly property string eraseSrc: Theme.lockMode ? Theme.lockBgUrl(step || Theme.lockStep)
+        : "file://" + Theme.home + "/.local/state/saltator/wall.png?" + Theme.wallRev
     readonly property string ids: mine.map(w => w.id).join(",")
     function inst(id) { return mine.find(w => w.id === id) ?? null; }
     // stored edge distances -> top-left corner inside a W x H area, kept on screen
@@ -145,6 +151,7 @@ Scope {
     PanelWindow {
         id: deskWin
         screen: win.modelData
+        visible: !win.headless
 
         anchors.top: true
         anchors.bottom: true
@@ -186,6 +193,9 @@ Scope {
                 required property string modelData
                 ctx: win
                 inst: win.inst(modelData) ?? {}
+                // auto erased cards sit under the rest: the wallpaper's subject they draw over themselves
+                // would otherwise also cover the cards below them
+                z: inst.auto ? 0 : 1
                 // the editor shows its own copies
                 visible: shown && !Theme.deskEdit
                 x: win.placeX(inst, width * scale, deskWin.width)
@@ -196,7 +206,7 @@ Scope {
         DesktopMenu {
             id: menu
             host: deskWin
-            output: win.modelData.name
+            output: win.modelData?.name ?? ""
         }
     }
 
@@ -204,7 +214,7 @@ Scope {
     // stack them 14px apart like the columns did and save that as desktop_widgets (once, on the first screen)
     Timer {
         interval: 1500
-        running: !Theme.settings.desktop_widgets && win.modelData === Quickshell.screens[0]
+        running: !Theme.lockMode && !Theme.settings.desktop_widgets && win.modelData === Quickshell.screens[0]
         onTriggered: {
             const heights = {};
             for (let i = 0; i < deskRep.count; i++) {
@@ -223,7 +233,7 @@ Scope {
 
     // edit mode: drag / resize / add cards, over everything on every screen
     LazyLoader {
-        active: Theme.deskEdit
+        active: Theme.deskEdit && !win.headless
         DeskEditor { ctx: win; modelData: win.modelData }
     }
 }

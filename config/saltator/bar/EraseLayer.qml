@@ -14,12 +14,16 @@ Item {
     property real screenH: 1080
     property bool dim: false        // the editor darkens its wallpaper
     property bool stretch: false    // the card's content stretches with its box (bare clock): so do the strokes
+    property string wallSrc: ""     // the picture behind the card (lock screen: its blurred background), "" = wall.png
+    property string cut: ""         // auto erase: the wallpaper's subject as a mask (Theme.cutReady), drawn under the strokes
     readonly property int m: 4      // outlines stick out a little
 
     Canvas {
         id: c
-        readonly property string src: "file://" + Theme.home + "/.local/state/saltator/wall.png?" + Theme.wallRev
+        readonly property string src: lay.wallSrc || "file://" + Theme.home + "/.local/state/saltator/wall.png?" + Theme.wallRev
         property string held: ""
+        readonly property string cutSrc: lay.cut ? "file://" + lay.cut + "?" + Theme.cutRev : ""
+        property string cutHeld: ""
         readonly property real px0: Math.floor(lay.ox) - lay.m
         readonly property real py0: Math.floor(lay.oy) - lay.m
         x: (px0 - lay.ox) / lay.k
@@ -35,8 +39,15 @@ Item {
             loadImage(src);
             requestPaint();
         }
+        function grabCut() {
+            if (cutHeld && cutHeld !== cutSrc) unloadImage(cutHeld);
+            cutHeld = cutSrc;
+            if (cutSrc) loadImage(cutSrc);
+            requestPaint();
+        }
         onSrcChanged: if (available) grab()
-        onAvailableChanged: if (available) grab()
+        onCutSrcChanged: if (available) grabCut()
+        onAvailableChanged: if (available) { grab(); grabCut(); }
         onImageLoaded: requestPaint()
         onPx0Changed: requestPaint()
         onPy0Changed: requestPaint()
@@ -57,6 +68,11 @@ Item {
             g.lineJoin = "round";
             g.fillStyle = g.strokeStyle = "#000000";
             const dx = lay.ox - px0, dy = lay.oy - py0;
+            // wall.png is always 1920x1080, shown covering the screen
+            const f = Math.max(lay.screenW / 1920, lay.screenH / 1080), w = 1920 * f, h = 1080 * f;
+            const wx = (lay.screenW - w) / 2 - px0, wy = (lay.screenH - h) / 2 - py0;
+            // the subject first: erase strokes add to it, bring back strokes cut into it
+            if (cutSrc && isImageLoaded(cutSrc)) g.drawImage(cutSrc, wx, wy, w, h);
             for (const s of lay.now ? lay.strokes.concat([lay.now]) : lay.strokes) {
                 const fx = lay.k * (lay.stretch && s.b ? lay.width / s.b[0] : 1);
                 const fy = lay.k * (lay.stretch && s.b ? lay.height / s.b[1] : 1);
@@ -72,10 +88,8 @@ Item {
                 for (let i = 2; i < s.p.length; i += 2) g.lineTo(dx + s.p[i] * fx, dy + s.p[i + 1] * fy);
                 g.stroke();
             }
-            // wall.png is always 1920x1080, shown covering the screen
-            const f = Math.max(lay.screenW / 1920, lay.screenH / 1080), w = 1920 * f, h = 1080 * f;
             g.globalCompositeOperation = "source-in";
-            g.drawImage(src, (lay.screenW - w) / 2 - px0, (lay.screenH - h) / 2 - py0, w, h);
+            g.drawImage(src, wx, wy, w, h);
             if (lay.dim) {
                 g.globalCompositeOperation = "source-atop";
                 g.globalAlpha = 0.35;
