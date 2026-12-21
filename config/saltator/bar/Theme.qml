@@ -275,6 +275,10 @@ Singleton {
     function removeDesk(id) { setDeskList(deskList.filter(w => w.id !== id)); }
     function resetDesk() { setDeskList(deskFromLayout(defaults.desktop_layout)); }
     property bool deskEdit: false
+    // dock on "always": room it keeps from windows. with the bar at the bottom the bar reserves it (a zone of the
+    // dock's own would push the bar up over the dock)
+    readonly property int dockIcon: Math.max(20, Math.min(72, settings.dock_icon ?? 36))
+    readonly property int dockRoom: settings.dock === "always" ? dockIcon + 40 : 0
     // editor "test": clocks run through 00:00, 11:11 ... 99:99 so erased bits that only show at some hours turn up
     property bool clockTest: false
     property int clockTestDigit: 0

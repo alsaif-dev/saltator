@@ -163,6 +163,21 @@ ShellRoot {
     }
     Timer { id: wsRestart; interval: 2000; onTriggered: wsProc.running = true }
 
+    // windows for the dock: Umbriel streams them; niri / sway / Hyprland give the dock their foreign-toplevel list
+    property var windows: []
+    Process {
+        id: winProc
+        running: Theme.compositor === "umbriel" && (Theme.settings.dock ?? "auto") !== "off"
+        command: ["umbriel", "subscribe", "windows"]
+        stdout: SplitParser {
+            onRead: line => {
+                try { const d = JSON.parse(line); if (d.event === "windows" || Array.isArray(d.data)) root.windows = d.data; } catch (e) {}
+            }
+        }
+        onExited: if (running === false && Theme.compositor === "umbriel") winRestart.start()
+    }
+    Timer { id: winRestart; interval: 2000; onTriggered: winProc.running = Theme.compositor === "umbriel" && (Theme.settings.dock ?? "auto") !== "off" }
+
     // gaming mode = umbriel "game" submap (Mod+Shift+G / `saltator game`)
     Process {
         id: submapProc
@@ -246,6 +261,7 @@ ShellRoot {
                 WallPicker { modelData: scope.modelData }
             }
             Desktop { modelData: scope.modelData }
+            Dock { modelData: scope.modelData; wins: root.windows; paused: root.gameMode }
             Fun { modelData: scope.modelData; paused: root.gameMode }
             NotifCenter { modelData: scope.modelData; barWidth: scope.barWidth }
             TimerPopup { modelData: scope.modelData }
@@ -290,7 +306,7 @@ ShellRoot {
                         : Theme.barThick
                     // windows already keep the compositor gap (18) from the zone edge; pull the zone in so
                     // the window-to-bar distance matches barGap instead of stacking both
-                    exclusiveZone: Theme.floating ? Theme.barThick - (18 - Theme.barGap) : Theme.barThick
+                    exclusiveZone: (Theme.floating ? Theme.barThick - (18 - Theme.barGap) : Theme.barThick) + (Theme.barPos === "bottom" ? Theme.dockRoom : 0)
                     color: "transparent"
                     readonly property bool glitchZone: true   // glitch effect (GradText)
                     // islands / pills: the space between the boxes lets clicks through to the windows below

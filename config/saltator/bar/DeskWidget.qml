@@ -1088,7 +1088,9 @@ Item {
             bg: dw.bg
             boxH: dw.h
             editing: dw.editing
-            shown: ctx.player !== null && !!ctx.player.trackTitle
+            // always there: with nothing playing it's an empty record, a click opens the music player
+            shown: true
+            readonly property bool playing: ctx.player !== null && !!ctx.player.trackTitle
             readonly property int side: Math.floor(Math.max(60, Math.min(width - 2 * pad, availH > 0 ? availH : 9999)) / 2) * 2
             // the frame grows with the disc
             readonly property int rim: Math.max(3, Math.round(side * 0.02))
@@ -1097,6 +1099,7 @@ Item {
             readonly property real ringR: side / 2 - rim - band / 2
             // firefox often drops the cover (paused, after a seek): use the youtube thumbnail of the same video then
             readonly property string art: {
+                if (!playing) return "";
                 if (ctx.player?.trackArtUrl) return ctx.player.trackArtUrl;
                 const m = String(ctx.player?.metadata?.["xesam:url"] ?? "").match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/);
                 return m ? "https://i.ytimg.com/vi/" + m[1] + "/mqdefault.jpg" : "";
@@ -1107,7 +1110,7 @@ Item {
                 Canvas {
                     id: ringC
                     anchors.fill: parent
-                    readonly property int steps: ctx.player && ctx.player.length > 0
+                    readonly property int steps: disc.playing && ctx.player.length > 0
                         ? Math.round(Math.max(0, Math.min(1, ctx.pos / ctx.player.length)) * 240) : 0
                     readonly property color tint: Theme.c.fg
                     onStepsChanged: requestPaint()
@@ -1190,7 +1193,10 @@ Item {
                     anchors.fill: parent
                     enabled: !dw.editing
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (ctx.player?.canTogglePlaying) ctx.player.togglePlaying()
+                    onClicked: {
+                        if (disc.playing && ctx.player.canTogglePlaying) ctx.player.togglePlaying();
+                        else if (!disc.playing) Quickshell.execDetached(["saltator", "music"]);
+                    }
                     // one skip per flick, not one per wheel event
                     onWheel: w => {
                         if (skipWait.running) return;

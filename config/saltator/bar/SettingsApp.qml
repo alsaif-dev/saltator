@@ -549,6 +549,40 @@ FloatingWindow {
         }
     }
 
+    // a number setting on a meter: key, from..to (fallback when unset), shown with unit
+    component Range: Row {
+        id: rng
+        property string key
+        property real from: 0
+        property real to: 100
+        property real fallback: 0
+        property string unit: ""
+        readonly property real v: Theme.settings[key] ?? fallback
+        spacing: 4
+        GradText {
+            width: 44
+            anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignRight
+            raw: Math.round(rng.v) + rng.unit
+            font.family: Theme.font; font.pixelSize: 13; color: Theme.c.bright
+        }
+        Rectangle {
+            width: 228; height: 22
+            anchors.verticalCenter: parent.verticalCenter
+            color: Theme.c.bg
+            Meter {
+                anchors.fill: parent
+                anchors.margins: 4
+                cells: 20
+                value: (rng.v - rng.from) / (rng.to - rng.from)
+                onMoved: x => {
+                    const n = Math.round(rng.from + x * (rng.to - rng.from));
+                    if (n !== Math.round(rng.v)) Theme.set(rng.key, n);
+                }
+            }
+        }
+        Block { text: "reset"; dimmed: true; onClicked: Theme.set(rng.key, rng.fallback) }
+    }
     component Toggle: Block {
         property string key
         property bool fallback: true
@@ -1105,6 +1139,38 @@ FloatingWindow {
                         SettingRow {
                             title: "Usage ranking"; desc: "apps you open often float to the top; forget the counts"
                             Block { text: "reset"; onClicked: Theme.resetLaunches() }
+                        }
+                        Item { width: 1; height: 8 }
+                        Heading { raw: "DOCK" }
+                        SettingRow {
+                            title: "Dock"; desc: "apps at the bottom of the screen. auto: on an empty screen, or touch the bottom edge. right-click an app there to pin, move or close it"
+                            tags: "dock"
+                            Choice { key: "dock"; options: ["auto", "always", "off"] }
+                        }
+                        SettingRow {
+                            title: "Background"; desc: "how solid the dock is: 0% = icons float on the wallpaper"
+                            tags: "dock transparency opacity"
+                            Range { key: "dock_opacity"; from: 0; to: 100; fallback: 72; unit: "%" }
+                        }
+                        SettingRow {
+                            title: "Corners"; desc: "rounding of the dock and the hover highlight: 0 = square"
+                            tags: "dock radius rounding"
+                            Range { key: "dock_radius"; from: 0; to: 40; fallback: 18; unit: "px" }
+                        }
+                        SettingRow {
+                            title: "Icon size"; desc: "the dock grows with it"
+                            tags: "dock icons size"
+                            Range { key: "dock_icon"; from: 20; to: 72; fallback: 36; unit: "px" }
+                        }
+                        SettingRow {
+                            title: "Outline"; desc: "thin line around the dock"
+                            tags: "dock border"
+                            Toggle { key: "dock_outline" }
+                        }
+                        SettingRow {
+                            title: "Window ticks"; desc: "marks under apps with open windows"
+                            tags: "dock indicator dots"
+                            Toggle { key: "dock_ticks" }
                         }
 
                         Item { width: 1; height: 8 }
