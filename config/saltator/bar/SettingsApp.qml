@@ -323,6 +323,99 @@ FloatingWindow {
     }
 
     // one launcher category: its apps (click to take out) + a searchable list to add more
+    // the dock's pinned apps: click one to pick it, then move / remove it or swap it for another app
+    component DockApps: Rectangle {
+        id: dab
+        visible: !app.query || "dock apps pinned".includes(app.query.toLowerCase())
+        property string picked: ""
+        readonly property var pins: Theme.dockPins
+        readonly property int at: pins.indexOf(picked)
+        readonly property var members: pins.map(id => app.desktopApps.find(a => a.id === id) ?? { id: id, name: id })
+        readonly property var candidates: {
+            const q = dabField.text.trim().toLowerCase();
+            return app.desktopApps.filter(a => !pins.includes(a.id) && (!q || a.name.toLowerCase().includes(q))).slice(0, 40);
+        }
+        function edit(f) { const l = pins.slice(); f(l); Theme.setDockPins(l); }
+        width: parent ? parent.width : 0
+        height: dabCol.implicitHeight + 24
+        color: Theme.c.bg_alt
+
+        Column {
+            id: dabCol
+            x: 12; y: 12
+            width: parent.width - 24
+            spacing: 8
+
+            Item {
+                width: parent.width
+                height: 24
+                GradText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    raw: "Apps in the dock   ·   " + dab.pins.length
+                    font.family: Theme.font; font.pixelSize: 13; color: Theme.c.bright
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 4
+                    visible: dab.at >= 0
+                    Block { text: "← move"; dimmed: dab.at === 0; onClicked: if (dab.at > 0) dab.edit(l => l.splice(dab.at - 1, 0, l.splice(dab.at, 1)[0])) }
+                    Block { text: "move →"; dimmed: dab.at === dab.pins.length - 1; onClicked: if (dab.at < dab.pins.length - 1) dab.edit(l => l.splice(dab.at + 1, 0, l.splice(dab.at, 1)[0])) }
+                    Block { text: "remove"; onClicked: { dab.edit(l => l.splice(dab.at, 1)); dab.picked = ""; } }
+                }
+            }
+            GradText {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                raw: dab.pins.length === 0 ? "empty — add apps below" : "click an app to move, remove or swap it"
+                font.family: Theme.font; font.pixelSize: 13; color: Theme.c.dim
+            }
+            Flow {
+                width: parent.width
+                spacing: 6
+                Repeater {
+                    model: dab.members
+                    Block {
+                        required property var modelData
+                        text: modelData.name
+                        on: dab.picked === modelData.id
+                        onClicked: dab.picked = on ? "" : modelData.id
+                    }
+                }
+            }
+            Item { width: 1; height: 4 }
+            Row {
+                spacing: 10
+                Field {
+                    id: dabField
+                    width: 260
+                    implicitHeight: 28
+                    placeholder: "filter apps..."
+                }
+                GradText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    raw: dab.at >= 0 ? "click an app to put it in place of " + dab.members[dab.at].name : "click an app to add it"
+                    font.family: Theme.font; font.pixelSize: 13; color: Theme.c.mid
+                }
+            }
+            Flow {
+                width: parent.width
+                spacing: 6
+                Repeater {
+                    model: dab.candidates
+                    Block {
+                        required property var modelData
+                        text: (dab.at >= 0 ? "⇄ " : "+ ") + modelData.name
+                        dimmed: true
+                        onClicked: {
+                            const id = modelData.id;
+                            if (dab.at >= 0) { dab.edit(l => l[dab.at] = id); dab.picked = id; }
+                            else dab.edit(l => l.push(id));
+                        }
+                    }
+                }
+            }
+        }
+    }
     component CategoryBox: Rectangle {
         visible: !app.query
         id: box
@@ -1147,6 +1240,7 @@ FloatingWindow {
                             tags: "dock"
                             Choice { key: "dock"; options: ["auto", "always", "off"] }
                         }
+                        DockApps {}
                         SettingRow {
                             title: "Background"; desc: "how solid the dock is: 0% = icons float on the wallpaper"
                             tags: "dock transparency opacity"

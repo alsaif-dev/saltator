@@ -277,6 +277,14 @@ Singleton {
     property bool deskEdit: false
     // dock on "always": room it keeps from windows. with the bar at the bottom the bar reserves it (a zone of the
     // dock's own would push the bar up over the dock)
+    // dock pins: settings dock_apps (desktop entry ids), or the most launched apps until it's first edited
+    readonly property var dockPins: {
+        DesktopEntries.applications.values.length;   // again once entries load
+        if (Array.isArray(settings.dock_apps)) return settings.dock_apps;
+        return Object.entries(launchCounts).sort((a, b) => b[1] - a[1]).map(e => e[0])
+            .filter(id => !!DesktopEntries.byId(id)).slice(0, 6);
+    }
+    function setDockPins(list) { set("dock_apps", list); }
     readonly property int dockIcon: Math.max(20, Math.min(72, settings.dock_icon ?? 36))
     readonly property int dockRoom: settings.dock === "always" ? dockIcon + 40 : 0
     // editor "test": clocks run through 00:00, 11:11 ... 99:99 so erased bits that only show at some hours turn up

@@ -808,7 +808,13 @@
   "Outline": "Обводка",
   "thin line around the dock": "тонкая линия вокруг дока",
   "Window ticks": "Метки окон",
-  "marks under apps with open windows": "чёрточки под приложениями с открытыми окнами"
+  "marks under apps with open windows": "чёрточки под приложениями с открытыми окнами",
+  "edit dock…": "настроить док…",
+  "← move": "← сдвинуть",
+  "move →": "сдвинуть →",
+  "empty — add apps below": "пусто — добавь приложения ниже",
+  "click an app to move, remove or swap it": "нажми на приложение, чтобы сдвинуть, убрать или заменить его",
+  "click an app to add it": "нажми на приложение, чтобы добавить"
  },
  "patterns": [
   [
@@ -1078,6 +1084,14 @@
   [
    "^test (.*)$",
    "тест $1"
+  ],
+  [
+   "^Apps in the dock   ·   (\\d+)$",
+   "Приложения в доке   ·   $1"
+  ],
+  [
+   "^click an app to put it in place of (.*)$",
+   "нажми на приложение, чтобы поставить его вместо $1"
   ]
  ]
 }

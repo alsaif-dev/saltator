@@ -28,12 +28,7 @@ PanelWindow {
             output: t.screens.length ? t.screens[0].name : "", shown: true, full: t.fullscreen, tl: t }))
 
     // pins: settings, or the most launched apps until the first pin / unpin
-    readonly property var pins: {
-        DesktopEntries.applications.values.length;   // re-run once entries load
-        if (Array.isArray(Theme.settings.dock_apps)) return Theme.settings.dock_apps;
-        return Object.entries(Theme.launchCounts).sort((a, b) => b[1] - a[1]).map(e => e[0])
-            .filter(id => !!DesktopEntries.byId(id)).slice(0, 6);
-    }
+    readonly property var pins: Theme.dockPins
     readonly property var items: {
         DesktopEntries.applications.values.length;
         const out = [];
@@ -52,7 +47,7 @@ PanelWindow {
         return out;
     }
 
-    function setPins(list) { Theme.set("dock_apps", list); }
+    function setPins(list) { Theme.setDockPins(list); }
     function pin(it) { if (it.entry && !pins.includes(it.entry.id)) setPins(pins.concat([it.entry.id])); }
     function unpin(it) { setPins(pins.filter(p => p !== it.key)); }
     function move(it, d) {
@@ -286,6 +281,7 @@ PanelWindow {
                             { t: pop.canMove ? "← move left" : "", f: () => dock.move(pop.it, -1) },
                             { t: pop.canMove ? "move right →" : "", f: () => dock.move(pop.it, 1) },
                             { t: pop.it.wins.length ? (pop.it.wins.length > 1 ? "close all" : "close") : "", f: () => pop.it.wins.forEach(w => dock.close(w)) },
+                            { t: "edit dock…", f: () => { Theme.settingsPage = "launcher"; if (!Theme.settingsOpen) Theme.toggle("settings", dock.modelData.name); } },
                         ].filter(o => o.t)
                         Block {
                             required property var modelData
