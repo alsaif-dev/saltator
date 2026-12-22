@@ -1745,6 +1745,12 @@ def do_uninstall(app, keep_settings=True):
               f"{CONF}/vesktop/themes/saltator-colors.theme.css"):
         if os.path.exists(p):
             os.remove(p)
+    # colors apps.py wrote for ski, at serpantinum's path (serpantinum's own file stays)
+    ski = f"{HOME}/.local/state/serpantinum/qs_colors.json"
+    if os.path.exists(ski) and not os.path.isdir(f"{HOME}/.local/share/serpantinum"):
+        os.remove(ski)
+        if not os.listdir(os.path.dirname(ski)):
+            os.rmdir(os.path.dirname(ski))
     remove_terminal()      # first: a foot.ini that comes back can still carry the include below
     remove_line(f"{CONF}/foot/foot.ini", FOOT_INC)
     remove_cursor()

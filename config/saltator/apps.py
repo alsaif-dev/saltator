@@ -1,9 +1,10 @@
-# saltator colors for Vesktop, Yapfast (yapfast.py), Zen and Swiftify (Vesktop/Zen shapes live in saltator.theme.css / chrome/saltator.css).
+# saltator colors for Vesktop, Yapfast (yapfast.py), ski, Zen and Swiftify (Vesktop/Zen shapes live in saltator.theme.css / chrome/saltator.css).
 # Run by `saltator theme` and again at the end of `saltator matugen`, because matugen rewrites
 # Zen's serpantinum.css and drops the block appended here.
 import json
 import os
 import re
+import shutil
 import subprocess
 
 HOME = os.path.expanduser("~")
@@ -167,12 +168,38 @@ def swiftify():
         write(SWIFTIFY_INI, ini)
 
 
+SKI_COLORS = f"{HOME}/.local/state/serpantinum/qs_colors.json"
+
+
+def mix(a, b, t):
+    """a with t of b over it"""
+    a, b = ([int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)] for c in (a, b))
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(a, b))
+
+
+def ski(p):
+    """ski (file manager): its "system" theme only knows serpantinum's color file, so write one.
+    With serpantinum installed that file is its own: hands off"""
+    if not shutil.which("ski") or os.path.isdir(f"{HOME}/.local/share/serpantinum"):
+        return
+    bg, alt, fg, text, dim = p["bg"], p["bg_alt"], p["fg"], p["text"], p["dim"]
+    light = int(bg[1:3], 16) + int(bg[3:5], 16) + int(bg[5:7], 16) > 382
+    write(SKI_COLORS, json.dumps({
+        "base": bg, "mantle": mix(bg, alt, .35), "crust": p["outer"],
+        "text": text, "subtext0": mix(text, dim, .4), "subtext1": dim,
+        "surface0": mix(bg, alt, .6), "surface1": alt, "surface2": mix(alt, dim, .2),
+        "blue": fg, "mauve": fg, "peach": p["mid"], "green": p["bright"], "yellow": p["mid"],
+        "red": "#ba1a1a" if light else "#ffb4ab",
+    }, indent=2) + "\n")
+
+
 def main():
     p = json.load(open(f"{SALTATOR}/colors.json"))
     p.setdefault("text", p["bright"])
     vesktop(p)
     subprocess.run(["python3", "-I", f"{SALTATOR}/yapfast.py"], stdout=subprocess.DEVNULL)
     zen(p)
+    ski(p)
     if m3_json():
         swiftify()
 
