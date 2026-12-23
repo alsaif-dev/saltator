@@ -66,7 +66,7 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 - **Login screen**: an SDDM theme that follows your wallpaper and colors.
 - **Cursor**: [Catppuccin](https://github.com/catppuccin/cursors)'s Frappé cursors; every theme change
   picks the one nearest your colors.
-- **fastfetch**: a config in the shell's style (your OS logo in two tones, bar-like meters) that follows the colors too.
+- **fastfetch**: a small, minimal config (your distro's small logo, OS, CPU, RAM and shell) that follows the colors too.
 - **Terminal**: foot, fish and starship set up to match: a two-line prompt with git status, git and `ls`
   abbreviations, zoxide and eza, all recolored with the wallpaper. Optional; your own `foot.ini` and
   `starship.toml` are kept aside, and your `config.fish` is never touched.
