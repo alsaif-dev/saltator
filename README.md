@@ -29,11 +29,11 @@ bordered and set in [Cozette](https://github.com/the-moonwitch/Cozette).
 - **Control panel** (`Super+S`): sound, screen brightness (DDC/CI), night light, Wi-Fi,
   Bluetooth, tools, power.
 - **Launcher** (`Super+R`): apps with categories, calculator (`=`), commands (`>`), clipboard (`/`),
-  emoji and kaomoji (`!`), color picker or a hex code to copy (`#`).
+  emoji and kaomoji (`!`), color picker or a hex code to copy (`#`), Spotify (`@`, or `@@` for artists).
 - **Wallpaper picker** (`Super+Shift+W`): 19 palettes or colors from the picture, duotone or original,
   animated wallpapers through mpvpaper.
 - **Desktop widgets**: clock, calendar with tasks and holidays, system meters, now playing, synced
-  lyrics, visualizer, activity grid, weather (now + 3 days from wttr.in, any city). Free placement: right-click the desktop → edit widgets.
+  lyrics, visualizer, activity grid, weather (now + 3 days from wttr.in, any city). Free placement, rotate and tilt: right-click the desktop → edit widgets.
 - **Date popup**: click the date / clock in the bar for a year of activity as a contribution grid, either
   your PC time or any GitHub user's graph, with your picture.
 - **Lock screen**, idle lock and screen-off, lock on suspend. All done in Quickshell (no hypridle /

@@ -57,12 +57,35 @@ PanelWindow {
     // ---- "@": search spotify through the running spotify_player (its CLI asks the app); a pause in typing searches
     property var music: null        // { q, data } or { q, error }
     property string musicWant: ""
-    onTermChanged: if (mode === "music") { musicWait.restart(); }
+    // "@@name" = creators only: artists to open, each with their top songs, albums and similar artists
+    readonly property bool creators: mode === "music" && term.startsWith("@")
+    readonly property string musicQ: creators ? term.slice(1).trim() : term
+    onTermChanged: if (mode === "music") { win.artist = null; musicWait.restart(); }
+    // the opened artist: { id, name, data | error }
+    property var artist: null
+    function openArtist(a) {
+        win.artist = { id: bareId(a.id), name: a.name };
+        artistProc.running = false;
+        artistProc.asked = bareId(a.id);
+        artistProc.running = true;
+    }
+    Process {
+        id: artistProc
+        property string asked: ""
+        command: ["spotify_player", "get", "item", "--id", asked, "artist"]
+        stdout: StdioCollector { id: artistOut }
+        onExited: code => {
+            if (!win.artist || win.artist.id !== artistProc.asked) return;
+            let data = null;
+            try { data = JSON.parse(artistOut.text); } catch (e) {}
+            win.artist = Object.assign({}, win.artist, data ? { data: data } : { error: "couldn't load them" });
+        }
+    }
     Timer {
         id: musicWait
         interval: 450
         onTriggered: {
-            const q = win.term;
+            const q = win.musicQ;
             if (!q || q === win.music?.q) return;
             win.musicWant = q;
             if (!musicProc.running) { musicProc.asked = q; musicProc.running = true; }
@@ -222,21 +245,46 @@ PanelWindow {
             return out;
         }
         if (mode === "music") {
-            if (!term) return [{ kind: "music", title: "type a song, artist, album or playlist", sub: "spotify, through spotify_player  ·  Enter plays", icon: "", run: null }];
+            const mmss = t => { const s = Math.round(t?.secs ?? 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+            // an opened artist: back, all their songs, top songs, albums, similar artists
+            if (artist) {
+                const a = artist;
+                out.push({ kind: "music", title: "← back", sub: "to the search results", icon: "", stay: true, run: () => { win.artist = null; } });
+                out.push({ kind: "music", title: a.name, sub: "artist  ·  Enter plays their songs", icon: "", run: () => playMusic(["context", "--id", a.id, "artist"]) });
+                if (!a.data) { out.push({ kind: "music", title: a.error ?? "loading...", sub: "", icon: "", run: null }); return out; }
+                for (const t of (a.data.top_tracks || []).slice(0, 10))
+                    out.push({ kind: "music", title: t.name, sub: "top song  ·  " + (t.album ? t.album.name + "  ·  " : "") + mmss(t.duration),
+                        icon: "", run: () => playMusic(["track", "--id", bareId(t.id)]) });
+                for (const al of (a.data.albums || []).slice(0, 12))
+                    out.push({ kind: "music", title: al.name, sub: "album" + (al.release_date ? "  ·  " + al.release_date.slice(0, 4) : ""), icon: "", run: () => playMusic(["context", "--id", bareId(al.id), "album"]) });
+                for (const ra of (a.data.related_artists || []).slice(0, 6))
+                    out.push({ kind: "music", title: ra.name, sub: "similar artist  ·  Enter opens", icon: "", stay: true, run: () => openArtist(ra) });
+                return out;
+            }
+            if (!musicQ) return [creators
+                ? { kind: "music", title: "type an artist or creator", sub: "Enter opens them: top songs, albums, similar artists", icon: "", run: null }
+                : { kind: "music", title: "type a song, artist, album or playlist", sub: "spotify, through spotify_player  ·  Enter plays  ·  @@ = artists only", icon: "", run: null }];
             const m = music;
-            if (!m || (m.q !== term && !m.data)) return [{ kind: "music", title: "searching...", sub: term, icon: "", run: null }];
+            if (!m || (m.q !== musicQ && !m.data)) return [{ kind: "music", title: "searching...", sub: musicQ, icon: "", run: null }];
             if (m.error) {
                 const down = /connect|refused|timed out|os error/i.test(m.error);
                 return [down ? { kind: "music", title: "spotify_player isn't running", sub: "Enter opens it (Mod+Shift+M), then search again", icon: "", run: () => Quickshell.execDetached(["saltator", "music"]) }
                     : { kind: "music", title: "search failed", sub: m.error.slice(0, 120), icon: "", run: null }];
             }
             const d = m.data;
-            const mmss = t => { const s = Math.round(t?.secs ?? 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+            if (creators) {
+                for (const a of (d.artists || []).slice(0, 10))
+                    out.push({ kind: "music", title: a.name, sub: "artist  ·  Enter opens  ·  Shift+Enter plays their songs", icon: "", stay: true,
+                        run: shift => shift ? playMusic(["context", "--id", bareId(a.id), "artist"]) : openArtist(a) });
+                if (!out.length) out.push({ kind: "music", title: "no artists found", sub: musicQ, icon: "", run: null });
+                return out;
+            }
             for (const t of (d.tracks || []).slice(0, 8))
                 out.push({ kind: "music", title: t.name, sub: names(t.artists) + (t.album ? "  ·  " + t.album.name : "") + "  ·  " + mmss(t.duration),
                     icon: "", run: () => playMusic(["track", "--id", bareId(t.id)]) });
             for (const a of (d.artists || []).slice(0, 2))
-                out.push({ kind: "music", title: a.name, sub: "artist  ·  Enter plays their songs", icon: "", run: () => playMusic(["context", "--id", bareId(a.id), "artist"]) });
+                out.push({ kind: "music", title: a.name, sub: "artist  ·  Enter opens  ·  Shift+Enter plays their songs", icon: "", stay: true,
+                    run: shift => shift ? playMusic(["context", "--id", bareId(a.id), "artist"]) : openArtist(a) });
             for (const a of (d.albums || []).slice(0, 3))
                 out.push({ kind: "music", title: a.name, sub: "album  ·  " + names(a.artists) + (a.release_date ? "  ·  " + a.release_date.slice(0, 4) : ""), icon: "", run: () => playMusic(["context", "--id", bareId(a.id), "album"]) });
             for (const p of (d.playlists || []).slice(0, 3))
@@ -292,7 +340,8 @@ PanelWindow {
         const r = rows[i];
         if (!r || !r.run) return;
         r.run(shift);
-        Theme.open = "";
+        // opening an artist / going back keeps the launcher (Shift+Enter on an artist plays and closes)
+        if (!r.stay || shift) Theme.open = "";
     }
     function move(d) {
         if (!rows.length) return;

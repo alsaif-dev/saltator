@@ -98,8 +98,8 @@ Item {
                 inst: cs.ctx.inst(modelData) ?? {}
                 z: inst.auto ? 0 : 1
                 visible: shown
-                x: cs.ctx.placeX(inst, width * scale, view.width)
-                y: cs.ctx.placeY(inst, height * scale, view.height)
+                x: cs.ctx.placeX(inst, width * scale, view.width, bounds)
+                y: cs.ctx.placeY(inst, height * scale, view.height, bounds)
             }
         }
     }

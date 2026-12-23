@@ -1,6 +1,7 @@
 // the erased parts of a desktop card: no GPU, so no real holes. The strokes are filled with the wallpaper that
 // is behind the card, pixel for pixel. Lives inside DeskWidget, over the card
 import QtQuick
+import "warp.js" as Warp
 
 Item {
     id: lay
@@ -16,6 +17,8 @@ Item {
     property bool stretch: false    // the card's content stretches with its box (bare clock): so do the strokes
     property string wallSrc: ""     // the picture behind the card (lock screen: its blurred background), "" = wall.png
     property string cut: ""         // auto erase: the wallpaper's subject as a mask (Theme.cutReady), drawn under the strokes
+    property var hom: null          // turned / tilted card: strokes follow it (warp.js)
+    property var box: ({ x0: 0, y0: 0, x1: width * k, y1: height * k })     // what the card covers, screen pixels from ox / oy
     readonly property int m: 4      // outlines stick out a little
 
     Canvas {
@@ -24,12 +27,12 @@ Item {
         property string held: ""
         readonly property string cutSrc: lay.cut ? "file://" + lay.cut + "?" + Theme.cutRev : ""
         property string cutHeld: ""
-        readonly property real px0: Math.floor(lay.ox) - lay.m
-        readonly property real py0: Math.floor(lay.oy) - lay.m
+        readonly property real px0: Math.floor(lay.ox + lay.box.x0) - lay.m
+        readonly property real py0: Math.floor(lay.oy + lay.box.y0) - lay.m
         x: (px0 - lay.ox) / lay.k
         y: (py0 - lay.oy) / lay.k
-        width: Math.ceil(lay.width * lay.k) + 2 * lay.m + 1
-        height: Math.ceil(lay.height * lay.k) + 2 * lay.m + 1
+        width: Math.ceil(lay.box.x1 - lay.box.x0) + 2 * lay.m + 1
+        height: Math.ceil(lay.box.y1 - lay.box.y0) + 2 * lay.m + 1
         scale: 1 / lay.k
         transformOrigin: Item.TopLeft
 
@@ -58,6 +61,7 @@ Item {
             function onStrokesChanged() { c.requestPaint(); }
             function onNowChanged() { c.requestPaint(); }
             function onKChanged() { c.requestPaint(); }
+            function onHomChanged() { c.requestPaint(); }
         }
 
         onPaint: {
@@ -78,6 +82,26 @@ Item {
                 const fy = lay.k * (lay.stretch && s.b ? lay.height / s.b[1] : 1);
                 const r = s.r * Math.sqrt(fx * fy);
                 g.globalCompositeOperation = s.on ? "source-over" : "destination-out";
+                if (lay.hom) {
+                    const sx = fx / lay.k, sy = fy / lay.k, R = r * Warp.zoom(lay.hom, lay.width, lay.height);
+                    g.lineWidth = 2 * R;
+                    let was = null;
+                    for (let i = 0; i < s.p.length; i += 2) {
+                        const x = s.p[i] * sx, y = s.p[i + 1] * sy, q = Warp.map(lay.hom, x, y);
+                        const X = dx + q[0] * lay.k, Y = dy + q[1] * lay.k;
+                        g.beginPath();
+                        g.arc(X, Y, R, 0, 2 * Math.PI);
+                        g.fill();
+                        if (was) {
+                            g.beginPath();
+                            g.moveTo(was[0], was[1]);
+                            g.lineTo(X, Y);
+                            g.stroke();
+                        }
+                        was = [X, Y];
+                    }
+                    continue;
+                }
                 g.beginPath();
                 g.arc(dx + s.p[0] * fx, dy + s.p[1] * fy, r, 0, 2 * Math.PI);
                 g.fill();

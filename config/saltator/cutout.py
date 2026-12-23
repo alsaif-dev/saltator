@@ -16,6 +16,7 @@ import sys
 import urllib.request
 
 DEPTH_URL = "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx"
+VERSION = 2
 CACHE = os.path.expanduser("~/.cache/saltator/cutout")
 
 
@@ -91,14 +92,33 @@ def by_model(img, model):
     return mask.point(lambda v: max(0, min(255, (v - 90) * 255 // 70)))
 
 
+def with_ink(mask, img, reach=8):
+    """drawn characters: the model often stops in the middle of the black outline, which leaves it dashed on top of a
+    bright clock. Take in the dark line pixels right next to the mask, a few steps outwards"""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    m = np.asarray(mask, dtype=np.float32) / 255
+    lum = np.asarray(img.convert("L"), dtype=np.float32)
+    # a line is darker than what's on both sides of it (closing minus the picture); a dark background is not
+    closed = np.asarray(img.convert("L").filter(ImageFilter.MaxFilter(11)).filter(ImageFilter.MinFilter(11)), dtype=np.float32)
+    ink = np.clip((80 - lum) / 52, 0, 1) * np.clip((closed - lum - 14) / 16, 0, 1)
+    for _ in range(reach):
+        p = np.pad(m, 1, mode="edge")
+        near = np.max([p[1:-1, 1:-1], p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]], axis=0)
+        m = np.maximum(m, np.where(near > 0.2, ink, 0))
+    return Image.fromarray((m * 255).astype(np.uint8))
+
+
 def main():
     src, out = sys.argv[1], sys.argv[2]
     kind = sys.argv[3] if len(sys.argv) > 3 else "auto"
     meta = out + ".json"
     if os.path.exists(out) and os.path.exists(meta) and os.path.getmtime(out) >= os.path.getmtime(src):
         info = json.load(open(meta))
-        print(json.dumps(info))
-        return 0 if info.get("used") else 4
+        # drawn characters cut before the outline fix: once more
+        if info.get("used") != "anime" or info.get("v") == VERSION:
+            print(json.dumps(info))
+            return 0 if info.get("used") else 4
     try:
         from PIL import Image
         import rembg  # noqa: F401
@@ -121,6 +141,8 @@ def main():
                 mask = by_model(img, model)
                 if mask is not None:
                     used = k
+                    if k == "anime":
+                        mask = with_ink(mask, img)
                     break
         if mask is None and kind == "auto":
             mask, level = by_depth(img, src, None)
@@ -132,7 +154,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     res.save(out + ".tmp.png")
     os.replace(out + ".tmp.png", out)
-    info = {"used": used, "level": level}
+    info = {"used": used, "level": level, "v": VERSION}
     with open(meta, "w") as f:
         json.dump(info, f)
     print(json.dumps(info))

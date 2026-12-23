@@ -6,6 +6,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import "warp.js" as Warp
 
 PanelWindow {
     id: ed
@@ -30,7 +31,12 @@ PanelWindow {
     property bool kinds: false          // the selected card's kind dropdown (normal / bare) is open
     property string brush: ""           // "" / "erase" / "restore": painting on the selected card
     property int brushR: 14
-    onSelectedChanged: { brush = ""; kinds = false; }
+    property bool tilt: false           // the selected card's four corners can be pulled (perspective)
+    onSelectedChanged: { brush = ""; kinds = false; tilt = false; }
+    function turn(id, d) {
+        const w = ctx.inst(id);
+        if (w) Theme.editDesk(id, { rot: Warp.deg((w.rot || 0) + d) });
+    }
     function undoErase() { if (sel?.erase?.length) Theme.editDesk(selected, { erase: sel.erase.slice(0, -1) }); }
     readonly property bool snap: Theme.settings.desk_grid ?? true
     readonly property int step: 20
@@ -40,8 +46,9 @@ PanelWindow {
     function snapV(v) { return snap ? Math.round(v / step) * step : Math.round(v); }
     // save a card's top-left (window coords) as distances from the edges of the screen half it sits in
     function commit(w, x, y, vw, vh, extra) {
-        x = Math.max(0, Math.min(width - vw, x));
-        y = Math.max(0, Math.min(height - vh, y));
+        const b = slotOf(w.id)?.bounds ?? { x0: 0, y0: 0, x1: vw, y1: vh };
+        x = Math.max(-b.x0, Math.min(width - b.x1, x));
+        y = Math.max(-b.y0, Math.min(height - b.y1, y));
         const ax = x + vw / 2 > width / 2 ? 1 : 0;
         const ay = y + vh / 2 > height / 2 ? 1 : 0;
         Theme.editDesk(w.id, Object.assign({
@@ -135,6 +142,7 @@ PanelWindow {
                 if (ed.addCat) ed.addCat = "";
                 else if (ed.kinds) ed.kinds = false;
                 else if (ed.brush) ed.brush = "";
+                else if (ed.tilt) ed.tilt = false;
                 else if (ed.selected) ed.selected = "";
                 else Theme.deskEdit = false;
             } else if (ed.brush) {
@@ -149,6 +157,7 @@ PanelWindow {
             else if (e.key === Qt.Key_Down && ed.selected) ed.nudge(0, big);
             else if (e.key === Qt.Key_BracketRight && ed.selected) ed.toFront(ed.selected);
             else if (e.key === Qt.Key_BracketLeft && ed.selected) ed.toBack(ed.selected);
+            else if (e.key === Qt.Key_R && ed.selected && !(e.modifiers & Qt.ControlModifier)) ed.turn(ed.selected, e.modifiers & Qt.ShiftModifier ? -15 : 15);
             else if (e.key === Qt.Key_G) Theme.set("desk_grid", !ed.snap);
             else return;
             e.accepted = true;
@@ -231,12 +240,64 @@ PanelWindow {
                 property real dragY: NaN
                 property real dragW: NaN
                 property real dragH: NaN
-                readonly property var live: isNaN(dragW) ? inst : Object.assign({}, inst, { w: dragW, h: dragH })
+                property real dragRot: NaN
+                property var dragWarp: null
+                readonly property var live: Object.assign({}, inst, isNaN(dragW) ? {} : { w: dragW, h: dragH },
+                    isNaN(dragRot) ? {} : { rot: dragRot }, dragWarp ? { warp: dragWarp } : {})
+                // turned / tilted: where the box's points really are (slot pixels), and the box around that
+                readonly property real k: card.scale
+                readonly property real cw: card.width
+                readonly property real ch: Math.max(40, card.height)
+                readonly property var hom: Warp.active(live) ? Warp.hom(cw, ch, live) : null
+                readonly property var bounds: Warp.bounds(cw, ch, live, k)
+                function at(px, py) { const q = Warp.map(hom, px, py); return Qt.point(q[0] * k, q[1] * k); }
+                // a screen distance in the turned card's own directions
+                function unturn(dx, dy) {
+                    const a = -(live.rot || 0) * Math.PI / 180;
+                    return Qt.point(dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a));
+                }
+                // resizing: the top-left corner stays where it was
+                property point pin
+                property real w0
+                property real h0
+                function sizeStart() {
+                    const c = at(0, 0);
+                    pin = Qt.point(x + c.x, y + c.y);
+                    w0 = card.width;
+                    h0 = card.h > 0 ? card.h : card.height;
+                    dragX = x;
+                    dragY = y;
+                }
+                function sizeBy(dx, dy) {
+                    const d = unturn(dx, dy);
+                    const r = v => ed.snap ? Math.round(v / 10) * 10 : Math.round(v);
+                    dragW = Math.max(Theme.deskInfo(card.key).minW ?? 60, Math.min(2400, r(w0 + d.x / k)));
+                    dragH = Math.max(Theme.deskInfo(card.key).minH ?? 40, Math.min(1600, r(h0 + d.y / k)));
+                    const c = at(0, 0);
+                    dragX = pin.x - c.x;
+                    dragY = pin.y - c.y;
+                }
+                function sizeEnd() {
+                    if (!isNaN(dragW)) ed.commit(inst, dragX, dragY, width, height, { w: dragW, h: dragH });
+                    dragW = dragH = dragX = dragY = NaN;
+                }
+                // the turn handle: off the middle of the top edge, off the bottom one when that's outside the screen
+                readonly property point knob: {
+                    const t = at(cw / 2, 0), b = at(cw / 2, ch);
+                    const n = Math.max(1, Math.hypot(t.x - b.x, t.y - b.y)), ux = (t.x - b.x) / n * 30, uy = (t.y - b.y) / n * 30;
+                    const X = slot.x + t.x + ux, Y = slot.y + t.y + uy;
+                    return X < 8 || Y < 8 || X > ed.width - 8 || Y > ed.height - 8 ? Qt.point(b.x - ux, b.y - uy) : Qt.point(t.x + ux, t.y + uy);
+                }
+                // everything of it on the screen, handle too: the toolbars keep off this
+                readonly property real sx0: x + bounds.x0
+                readonly property real sx1: x + bounds.x1
+                readonly property real sy0: y + Math.min(bounds.y0, knob.y - 8)
+                readonly property real sy1: y + Math.max(bounds.y1, knob.y + 8)
 
                 width: card.width * card.scale
                 height: Math.max(40, card.height) * card.scale
-                x: isNaN(dragX) ? ed.ctx.placeX(inst, width, ed.width) : dragX
-                y: isNaN(dragY) ? ed.ctx.placeY(inst, height, ed.height) : dragY
+                x: isNaN(dragX) ? ed.ctx.placeX(inst, width, ed.width, bounds) : dragX
+                y: isNaN(dragY) ? ed.ctx.placeY(inst, height, ed.height, bounds) : dragY
 
                 DeskWidget {
                     id: card
@@ -249,133 +310,142 @@ PanelWindow {
                     opacity: shown ? 1 : 0.5
                 }
 
+                // turned and tilted with the card, in its unscaled pixels: outline, grabbing, the eraser
+                Item {
+                    width: slot.cw
+                    height: slot.ch
+                    transform: [
+                        Matrix4x4 {
+                            matrix: {
+                                const m = slot.hom;
+                                return m ? Qt.matrix4x4(m[0], m[1], 0, m[2], m[3], m[4], 0, m[5], 0, 0, 1, 0, m[6], m[7], 0, 1) : Qt.matrix4x4();
+                            }
+                        },
+                        Scale { xScale: slot.k; yScale: slot.k }
+                    ]
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        color: "transparent"
+                        border.width: 2 / slot.k
+                        antialiasing: !!slot.hom
+                        border.color: slot.sel ? Theme.c.bright : move.containsMouse ? Theme.c.fg : "transparent"
+                    }
+                    // cards with nothing to show right now (no player / no lyrics): say so inside the card
+                    Rectangle {
+                        visible: !card.shown
+                        anchors.centerIn: parent
+                        width: tag.implicitWidth + 12
+                        height: tag.implicitHeight + 4
+                        color: Theme.c.outer
+                        GradText {
+                            id: tag
+                            anchors.centerIn: parent
+                            raw: "hidden right now"
+                            font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 1
+                            color: Theme.c.fg
+                        }
+                    }
+
+                    MouseArea {
+                        id: move
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        hoverEnabled: true
+                        // left drag moves, right drag resizes (top-left corner stays put, like the corner handle)
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        cursorShape: sizing ? Qt.SizeFDiagCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        property point grab
+                        property bool sizing: false
+                        onPressed: m => {
+                            ed.selected = slot.modelData;
+                            ed.addCat = "";
+                            stage.forceActiveFocus();
+                            const p = mapToItem(stage, m.x, m.y);
+                            sizing = m.button === Qt.RightButton;
+                            if (sizing) {
+                                grab = p;
+                                slot.sizeStart();
+                            } else {
+                                grab = Qt.point(p.x - slot.x, p.y - slot.y);
+                            }
+                        }
+                        onPositionChanged: m => {
+                            if (!pressed) return;
+                            const p = mapToItem(stage, m.x, m.y);
+                            if (sizing) {
+                                slot.sizeBy(p.x - grab.x, p.y - grab.y);
+                                return;
+                            }
+                            slot.dragX = Math.max(-slot.bounds.x0, Math.min(ed.width - slot.bounds.x1, ed.snapV(p.x - grab.x)));
+                            slot.dragY = Math.max(-slot.bounds.y0, Math.min(ed.height - slot.bounds.y1, ed.snapV(p.y - grab.y)));
+                        }
+                        onReleased: {
+                            if (sizing) slot.sizeEnd();
+                            else if (!isNaN(slot.dragX)) ed.commit(slot.inst, slot.dragX, slot.dragY, slot.width, slot.height);
+                            sizing = false;
+                            slot.dragX = NaN;
+                            slot.dragY = NaN;
+                        }
+                        onWheel: w => ed.scaleBy(slot.modelData, w.angleDelta.y > 0 ? 0.05 : -0.05)
+                    }
+
+                    // eraser: drag paints over the card, strokes are kept in its own unscaled pixels
+                    MouseArea {
+                        id: paint
+                        anchors.fill: parent
+                        anchors.margins: -2 * ed.brushR
+                        z: 2
+                        visible: slot.sel && ed.brush !== ""
+                        hoverEnabled: true
+                        cursorShape: Qt.CrossCursor
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        function at(m) {
+                            const r = v => Math.round(v * 10) / 10;
+                            return [r(m.x + anchors.leftMargin), r(m.y + anchors.topMargin)];
+                        }
+                        onPressed: m => {
+                            stage.forceActiveFocus();
+                            const p = at(m);
+                            // right button does the opposite
+                            card.strokeNow = { on: (ed.brush === "erase") === (m.button === Qt.LeftButton),
+                                r: Math.round(ed.brushR / card.scale / Warp.zoom(slot.hom, slot.cw, slot.ch) * 10) / 10, p: p, b: [card.width, card.height] };
+                        }
+                        onPositionChanged: m => {
+                            const s = card.strokeNow;
+                            if (!s) return;
+                            const q = at(m), n = s.p.length;
+                            if (Math.hypot(q[0] - s.p[n - 2], q[1] - s.p[n - 1]) < Math.max(1.5, s.r / 5)) return;
+                            card.strokeNow = Object.assign({}, s, { p: s.p.concat(q) });
+                        }
+                        onReleased: {
+                            const s = card.strokeNow;
+                            if (s) Theme.editDesk(slot.modelData, { erase: (slot.inst.erase ?? []).concat([s]) });
+                            card.strokeNow = null;
+                        }
+                        onCanceled: card.strokeNow = null
+                        onWheel: w => ed.brushR = Math.max(2, Math.min(80, ed.brushR + (w.angleDelta.y > 0 ? 2 : -2)))
+                    }
+                }
+                // the brush itself stays round
                 Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: -4
+                    visible: paint.visible && (paint.containsMouse || paint.pressed)
+                    readonly property point c: slot.at(paint.mouseX + paint.anchors.leftMargin, paint.mouseY + paint.anchors.topMargin)
+                    x: c.x - ed.brushR; y: c.y - ed.brushR
+                    z: 3
+                    width: 2 * ed.brushR; height: width; radius: ed.brushR
                     color: "transparent"
                     border.width: 2
-                    border.color: slot.sel ? Theme.c.bright : move.containsMouse ? Theme.c.fg : "transparent"
-                }
-                // cards with nothing to show right now (no player / no lyrics): say so inside the card
-                Rectangle {
-                    visible: !card.shown
-                    anchors.centerIn: parent
-                    width: tag.implicitWidth + 12
-                    height: tag.implicitHeight + 4
-                    color: Theme.c.outer
-                    GradText {
-                        id: tag
-                        anchors.centerIn: parent
-                        raw: "hidden right now"
-                        font.family: Theme.font; font.pixelSize: 13; font.letterSpacing: 1
-                        color: Theme.c.fg
-                    }
-                }
-
-                MouseArea {
-                    id: move
-                    anchors.fill: parent
-                    anchors.margins: -4
-                    hoverEnabled: true
-                    // left drag moves, right drag resizes (top-left corner stays put, like the corner handle)
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    cursorShape: sizing ? Qt.SizeFDiagCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                    property point grab
-                    property bool sizing: false
-                    property real w0
-                    property real h0
-                    onPressed: m => {
-                        ed.selected = slot.modelData;
-                        ed.addCat = "";
-                        stage.forceActiveFocus();
-                        const p = mapToItem(stage, m.x, m.y);
-                        sizing = m.button === Qt.RightButton;
-                        if (sizing) {
-                            grab = p;
-                            w0 = card.width;
-                            h0 = card.h > 0 ? card.h : card.height;
-                            slot.dragX = slot.x;
-                            slot.dragY = slot.y;
-                        } else {
-                            grab = Qt.point(p.x - slot.x, p.y - slot.y);
-                        }
-                    }
-                    onPositionChanged: m => {
-                        if (!pressed) return;
-                        const p = mapToItem(stage, m.x, m.y);
-                        if (sizing) {
-                            const s = card.scale;
-                            const r = v => ed.snap ? Math.round(v / 10) * 10 : Math.round(v);
-                            slot.dragW = Math.max(Theme.deskInfo(card.key).minW ?? 60, Math.min(2400, r(w0 + (p.x - grab.x) / s)));
-                            slot.dragH = Math.max(Theme.deskInfo(card.key).minH ?? 40, Math.min(1600, r(h0 + (p.y - grab.y) / s)));
-                            return;
-                        }
-                        slot.dragX = Math.max(0, Math.min(ed.width - slot.width, ed.snapV(p.x - grab.x)));
-                        slot.dragY = Math.max(0, Math.min(ed.height - slot.height, ed.snapV(p.y - grab.y)));
-                    }
-                    onReleased: {
-                        if (sizing && !isNaN(slot.dragW))
-                            ed.commit(slot.inst, slot.dragX, slot.dragY, slot.width, slot.height, { w: slot.dragW, h: slot.dragH });
-                        else if (!sizing && !isNaN(slot.dragX))
-                            ed.commit(slot.inst, slot.dragX, slot.dragY, slot.width, slot.height);
-                        sizing = false;
-                        slot.dragW = NaN;
-                        slot.dragH = NaN;
-                        slot.dragX = NaN;
-                        slot.dragY = NaN;
-                    }
-                    onWheel: w => ed.scaleBy(slot.modelData, w.angleDelta.y > 0 ? 0.05 : -0.05)
-                }
-
-                // eraser: drag paints over the card, strokes are kept in its own unscaled pixels
-                MouseArea {
-                    id: paint
-                    anchors.fill: parent
-                    anchors.margins: -2 * ed.brushR
-                    z: 2
-                    visible: slot.sel && ed.brush !== ""
-                    hoverEnabled: true
-                    cursorShape: Qt.CrossCursor
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    function at(m) {
-                        const r = v => Math.round(v * 10) / 10;
-                        return [r((m.x + anchors.leftMargin) / card.scale), r((m.y + anchors.topMargin) / card.scale)];
-                    }
-                    onPressed: m => {
-                        stage.forceActiveFocus();
-                        // right button does the opposite
-                        card.strokeNow = { on: (ed.brush === "erase") === (m.button === Qt.LeftButton),
-                            r: Math.round(ed.brushR / card.scale * 10) / 10, p: at(m), b: [card.width, card.height] };
-                    }
-                    onPositionChanged: m => {
-                        const s = card.strokeNow;
-                        if (!s) return;
-                        const q = at(m), n = s.p.length;
-                        if (Math.hypot(q[0] - s.p[n - 2], q[1] - s.p[n - 1]) < Math.max(1.5, s.r / 5)) return;
-                        card.strokeNow = Object.assign({}, s, { p: s.p.concat(q) });
-                    }
-                    onReleased: {
-                        const s = card.strokeNow;
-                        if (s) Theme.editDesk(slot.modelData, { erase: (slot.inst.erase ?? []).concat([s]) });
-                        card.strokeNow = null;
-                    }
-                    onCanceled: card.strokeNow = null
-                    onWheel: w => ed.brushR = Math.max(2, Math.min(80, ed.brushR + (w.angleDelta.y > 0 ? 2 : -2)))
-                    Rectangle {
-                        visible: paint.containsMouse || paint.pressed
-                        x: paint.mouseX - ed.brushR; y: paint.mouseY - ed.brushR
-                        width: 2 * ed.brushR; height: width; radius: ed.brushR
-                        color: "transparent"
-                        border.width: 2
-                        border.color: ed.brush === "erase" ? Theme.c.bright : Theme.c.mid
-                    }
+                    border.color: ed.brush === "erase" ? Theme.c.bright : Theme.c.mid
                 }
 
                 // bottom-right handle: free width + height, in unscaled card pixels
                 Rectangle {
-                    visible: slot.sel && !ed.brush
-                    x: parent.width + 4 - 7
-                    y: parent.height + 4 - 7
+                    visible: slot.sel && !ed.brush && !ed.tilt
+                    readonly property point c: slot.at(slot.cw + 4 / slot.k, slot.ch + 4 / slot.k)
+                    x: c.x - 7
+                    y: c.y - 7
                     width: 12; height: 12
                     color: Theme.c.bright
                     border.width: 2
@@ -385,31 +455,88 @@ PanelWindow {
                         anchors.margins: -4
                         cursorShape: Qt.SizeFDiagCursor
                         property point start
-                        property real w0
-                        property real h0
-                        onPressed: m => {
-                            start = mapToItem(stage, m.x, m.y);
-                            w0 = card.width;
-                            h0 = card.h > 0 ? card.h : card.height;
-                            // keep the top-left corner still while the size changes
-                            slot.dragX = slot.x;
-                            slot.dragY = slot.y;
-                        }
+                        onPressed: m => { start = mapToItem(stage, m.x, m.y); slot.sizeStart(); }
                         onPositionChanged: m => {
                             if (!pressed) return;
                             const p = mapToItem(stage, m.x, m.y);
-                            const s = card.scale;
-                            const r = v => ed.snap ? Math.round(v / 10) * 10 : Math.round(v);
-                            slot.dragW = Math.max(Theme.deskInfo(card.key).minW ?? 60, Math.min(2400, r(w0 + (p.x - start.x) / s)));
-                            slot.dragH = Math.max(Theme.deskInfo(card.key).minH ?? 40, Math.min(1600, r(h0 + (p.y - start.y) / s)));
+                            slot.sizeBy(p.x - start.x, p.y - start.y);
+                        }
+                        onReleased: slot.sizeEnd()
+                    }
+                }
+                // round handle: turns the card about its middle (5 degree steps with the grid on)
+                Rectangle {
+                    visible: slot.sel && !ed.brush
+                    x: slot.knob.x - 8
+                    y: slot.knob.y - 8
+                    width: 16; height: 16; radius: 8
+                    color: turnArea.containsMouse || turnArea.pressed ? Theme.c.fg : Theme.c.bright
+                    border.width: 2
+                    border.color: Theme.c.outer
+                    MouseArea {
+                        id: turnArea
+                        anchors.fill: parent
+                        anchors.margins: -5
+                        hoverEnabled: true
+                        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        property real from
+                        property real rot0
+                        function angle(m) {
+                            const p = mapToItem(slot, m.x, m.y);
+                            return Math.atan2(p.y - slot.ch * slot.k / 2, p.x - slot.cw * slot.k / 2) * 180 / Math.PI;
+                        }
+                        onPressed: m => { stage.forceActiveFocus(); from = angle(m); rot0 = slot.inst.rot || 0; }
+                        onPositionChanged: m => {
+                            if (!pressed) return;
+                            const d = rot0 + angle(m) - from;
+                            slot.dragRot = Warp.deg(ed.snap ? Math.round(d / 5) * 5 : d);
                         }
                         onReleased: {
-                            if (!isNaN(slot.dragW))
-                                ed.commit(slot.inst, slot.dragX, slot.dragY, slot.width, slot.height, { w: slot.dragW, h: slot.dragH });
-                            slot.dragW = NaN;
-                            slot.dragH = NaN;
-                            slot.dragX = NaN;
-                            slot.dragY = NaN;
+                            if (!isNaN(slot.dragRot)) Theme.editDesk(slot.modelData, { rot: slot.dragRot });
+                            slot.dragRot = NaN;
+                        }
+                        onCanceled: slot.dragRot = NaN
+                        onDoubleClicked: Theme.editDesk(slot.modelData, { rot: 0 })
+                    }
+                }
+                // tilt: every corner can be pulled on its own, the card lies in perspective between them
+                Repeater {
+                    model: slot.sel && ed.tilt && !ed.brush ? 4 : 0
+                    Rectangle {
+                        id: pull
+                        required property int index
+                        readonly property real bx: index === 1 || index === 2 ? 1 : 0
+                        readonly property real by: index > 1 ? 1 : 0
+                        readonly property point c: slot.at(bx * slot.cw, by * slot.ch)
+                        x: c.x - 8
+                        y: c.y - 8
+                        width: 16; height: 16
+                        color: pullArea.containsMouse || pullArea.pressed ? Theme.c.fg : Theme.c.bright
+                        border.width: 2
+                        border.color: Theme.c.outer
+                        MouseArea {
+                            id: pullArea
+                            anchors.fill: parent
+                            anchors.margins: -5
+                            hoverEnabled: true
+                            cursorShape: Qt.CrossCursor
+                            onPressed: stage.forceActiveFocus()
+                            onPositionChanged: m => {
+                                if (!pressed) return;
+                                const p = mapToItem(slot, m.x, m.y);
+                                const mx = slot.cw * slot.k / 2, my = slot.ch * slot.k / 2;
+                                const q = slot.unturn(p.x - mx, p.y - my);
+                                const r = v => ed.snap ? Math.round(v / 5) * 5 : v;
+                                const f = v => Math.round(v * 10000) / 10000;
+                                const w = (slot.live.warp ?? [[0, 0], [0, 0], [0, 0], [0, 0]]).slice();
+                                w[pull.index] = [f(r(q.x + mx - pull.bx * 2 * mx) / (2 * mx)), f(r(q.y + my - pull.by * 2 * my) / (2 * my))];
+                                if (Warp.valid(slot.cw, slot.ch, w)) slot.dragWarp = w;
+                            }
+                            onReleased: {
+                                if (slot.dragWarp) Theme.editDesk(slot.modelData, { warp: slot.dragWarp.some(p => p[0] || p[1]) ? slot.dragWarp : null });
+                                slot.dragWarp = null;
+                            }
+                            onCanceled: slot.dragWarp = null
                         }
                     }
                 }
@@ -421,8 +548,8 @@ PanelWindow {
             id: tools
             readonly property Item slot: { cards.count; return ed.selected ? ed.slotOf(ed.selected) : null; }
             visible: !!slot && !!ed.sel && !ed.brush
-            x: slot ? Math.max(8, Math.min(ed.width - width - 8, slot.x - 4)) : 0
-            y: !slot ? 0 : slot.y + slot.height + 12 + height < bottomBar.y - 8 ? slot.y + slot.height + 12 : Math.max(8, slot.y - 12 - height)
+            x: slot ? Math.max(8, Math.min(ed.width - width - 8, slot.sx0 - 4)) : 0
+            y: !slot ? 0 : slot.sy1 + 12 + height < bottomBar.y - 8 ? slot.sy1 + 12 : Math.max(8, slot.sy0 - 12 - height)
 
             Label {
                 visible: !kindB.visible
@@ -454,7 +581,18 @@ PanelWindow {
             }
             Block { text: "+"; onClicked: ed.scaleBy(ed.selected, 0.05) }
             Sep {}
-            Label { raw: ed.sel?.bare ? "OPACITY" : "BACKGROUND" }
+            Block { text: "↺"; onClicked: ed.turn(ed.selected, -15) }
+            Label {
+                raw: (tools.slot?.live.rot || 0) + "°"
+                color: Theme.c.fg
+                width: 46
+                horizontalAlignment: Text.AlignHCenter
+            }
+            Block { text: "↻"; onClicked: ed.turn(ed.selected, 15) }
+            Block { text: "tilt"; on: ed.tilt; onClicked: ed.tilt = !ed.tilt }
+            Block { visible: Warp.active(ed.sel); text: "straighten"; onClicked: { Theme.editDesk(ed.selected, { rot: 0, warp: null }); ed.tilt = false; } }
+            Sep {}
+            Label { raw: ed.sel?.bare || ed.sel?.key === "disc" ? "OPACITY" : "BACKGROUND" }
             Meter {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 90
@@ -478,7 +616,7 @@ PanelWindow {
                 text: "center"
                 onClicked: {
                     const s = tools.slot;
-                    ed.commit(s.inst, (ed.width - s.width) / 2, s.y, s.width, s.height);
+                    ed.commit(s.inst, (ed.width - s.bounds.x0 - s.bounds.x1) / 2, s.y, s.width, s.height);
                 }
             }
             Block { text: "erase"; on: !!ed.sel?.erase?.length || !!ed.sel?.auto; onClicked: { ed.brush = "erase"; ed.addCat = ""; ed.kinds = false; } }
@@ -489,7 +627,7 @@ PanelWindow {
                 text: "reset"
                 onClicked: {
                     const info = Theme.deskInfo(ed.sel.key);
-                    Theme.editDesk(ed.selected, { w: info.w, h: info.h || 0, scale: 1, opacity: 1, frame: ed.sel.bare ? false : info.preset?.frame ?? true });
+                    Theme.editDesk(ed.selected, { w: info.w, h: info.h || 0, scale: 1, rot: 0, warp: null, opacity: 1, frame: ed.sel.bare ? false : info.preset?.frame ?? true });
                 }
             }
             Block {
@@ -522,12 +660,12 @@ PanelWindow {
             visible: !!s && !!ed.sel && ed.brush !== ""
             readonly property Item s: tools.slot
             // never on the card if there's room: under it, above it, else beside it
-            readonly property bool below: !!s && s.y + s.height + 12 + height < ed.height - 8
-            readonly property bool above: !!s && s.y - 12 - height > 8
+            readonly property bool below: !!s && s.sy1 + 12 + height < ed.height - 8
+            readonly property bool above: !!s && s.sy0 - 12 - height > 8
             readonly property bool beside: !below && !above
-            readonly property real sx: !s ? 0 : s.x + s.width + 12 + width < ed.width - 8 ? s.x + s.width + 12 : s.x - 12 - width
-            x: s ? Math.max(8, Math.min(ed.width - width - 8, beside ? sx : s.x - 4)) : 0
-            y: !s ? 0 : below ? s.y + s.height + 12 : above ? s.y - 12 - height : Math.round((ed.height - height) / 2)
+            readonly property real sx: !s ? 0 : s.sx1 + 12 + width < ed.width - 8 ? s.sx1 + 12 : s.sx0 - 12 - width
+            x: s ? Math.max(8, Math.min(ed.width - width - 8, beside ? sx : s.sx0 - 4)) : 0
+            y: !s ? 0 : below ? s.sy1 + 12 : above ? s.sy0 - 12 - height : Math.round((ed.height - height) / 2)
             Label { visible: Theme.wallMoves; raw: "erasing doesn't work on video wallpapers"; color: Theme.c.fg }
             Block { visible: !Theme.wallMoves; text: "erase"; on: ed.brush === "erase"; onClicked: ed.brush = "erase" }
             Block { visible: !Theme.wallMoves; text: "bring back"; on: ed.brush === "restore"; onClicked: ed.brush = "restore" }
@@ -921,7 +1059,7 @@ PanelWindow {
             GradText {
                 id: hint
                 anchors.centerIn: parent
-                raw: "drag to move · right-drag or corner to resize · scroll to scale · arrows nudge · del removes · g grid · esc done"
+                raw: "drag to move · right-drag or corner to resize · scroll to scale · round handle or r to turn · arrows nudge · del removes · g grid · esc done"
                 font.family: Theme.font; font.pixelSize: 13
                 color: Theme.c.fg
             }

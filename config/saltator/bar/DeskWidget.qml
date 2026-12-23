@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
+import "warp.js" as Warp
 
 Item {
     id: dw
@@ -24,12 +25,24 @@ Item {
     implicitHeight: loader.item ? loader.item.implicitHeight : 0
     scale: inst.scale || 1
     transformOrigin: Item.TopLeft
-    // "opacity" in the editor fades only the card's background; text, meters and bars stay solid
+    // "opacity" in the editor fades only the card's background; text, meters and bars stay solid (the disc fades as a whole)
     readonly property real bg: inst.opacity ?? 1
+
+    // turned / tilted (editor): only the drawing moves, the card's own box stays straight
+    readonly property var hom: Warp.active(inst) ? Warp.hom(width, height, inst) : null
+    readonly property var bounds: Warp.bounds(width, height, inst, scale)
+    // the bare clock draws itself tilted (sharper than bending its picture)
+    readonly property bool ownTilt: key === "clock" && bare
 
     Loader {
         id: loader
         width: parent.width
+        transform: Matrix4x4 {
+            matrix: {
+                const m = dw.ownTilt ? null : dw.hom;
+                return m ? Qt.matrix4x4(m[0], m[1], 0, m[2], m[3], m[4], 0, m[5], 0, 0, 1, 0, m[6], m[7], 0, 1) : Qt.matrix4x4();
+            }
+        }
         sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity, guestbook: cGuestbook, weather: cWeather,
             blobclock: cBlobClock, disc: cDisc,
             photo: cPhoto, note: cNote, countdown: cCountdown, quote: cQuote, pass: cPass, avatar: cAvatar, hint: cHint, date: cDate })[dw.key] ?? null
@@ -50,6 +63,8 @@ Item {
             now: dw.strokeNow
             ox: dw.originX; oy: dw.originY
             k: dw.scale
+            hom: dw.hom
+            box: dw.bounds
             screenW: dw.ctx.modelData.width; screenH: dw.ctx.modelData.height
             dim: dw.editing
             stretch: dw.bare && dw.key === "clock"
@@ -207,7 +222,12 @@ Item {
                 : 64
             // bare: digits stretched over the whole box, the editor's slider makes them see-through
             TallTime {
+                id: tallTime
                 visible: dw.bare
+                hom: dw.hom
+                k: dw.scale
+                ox: dw.originX; oy: dw.originY
+                off: { let x = 0, y = 0; for (let i = tallTime; i && i !== clockCard; i = i.parent) { x += i.x; y += i.y; } return Qt.point(x, y); }
                 width: parent.width
                 height: clockCard.availH > 0 ? clockCard.availH : Math.round(width * 0.45)
                 opacity: Math.max(0.1, dw.bg)
@@ -1523,8 +1543,13 @@ Item {
             Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: disc.side; height: disc.side
+                // the editor's opacity fades the whole record; never fully gone, or it can't be found again
+                opacity: Math.max(0.1, dw.bg)
                 Canvas {
                     id: ringC
+                    // the plate has a hole behind the cover, or it would show through a faded one
+                    readonly property real hole: record.width / 2 - 1
+                    onHoleChanged: requestPaint()
                     anchors.fill: parent
                     readonly property int steps: disc.playing && ctx.player.length > 0
                         ? Math.round(Math.max(0, Math.min(1, ctx.pos / ctx.player.length)) * 240) : 0
@@ -1537,6 +1562,11 @@ Item {
                         g.clearRect(0, 0, width, height);
                         g.fillStyle = String(Theme.c.outer);
                         g.beginPath(); g.arc(R, R, R, 0, 2 * Math.PI); g.fill();
+                        if (hole > 0) {
+                            g.globalCompositeOperation = "destination-out";
+                            g.beginPath(); g.arc(R, R, hole, 0, 2 * Math.PI); g.fill();
+                            g.globalCompositeOperation = "source-over";
+                        }
                         g.lineWidth = disc.band;
                         g.strokeStyle = String(Theme.c.bg_alt);
                         g.beginPath(); g.arc(R, R, disc.ringR, 0, 2 * Math.PI); g.stroke();
@@ -1551,42 +1581,51 @@ Item {
                     }
                 }
                 Image {
-                    // only for the size: Canvas draws web covers just from its own loadImage
+                    // the cover, shrunk to the record's size while loading. Canvas shrinks roughly (speckled lines), so it
+                    // gets a snapshot of this one
                     id: cover
                     visible: false
+                    width: record.width; height: record.width
                     source: disc.art
+                    sourceSize.height: record.width
+                    fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    onStatusChanged: record.requestPaint()
+                    onStatusChanged: record.grab()
                 }
                 Canvas {
                     id: record
-                    readonly property string art: disc.art
-                    property bool ready: false
+                    property var snap: null     // the snapshot lives as long as this does
                     property string held: ""
+                    readonly property string art: snap ? String(snap.url) : ""
+                    property bool ready: false
                     function grab() {
+                        if (cover.status === Image.Loading) return;
+                        if (cover.status !== Image.Ready || width < 8) { snap = null; requestPaint(); return; }
+                        cover.grabToImage(r => { if (cover.status === Image.Ready) record.snap = r; });
+                    }
+                    function take() {
                         if (held) unloadImage(held);
                         held = art;
                         ready = false;
                         if (art) { loadImage(art); ready = isImageLoaded(art); }
                         requestPaint();
                     }
-                    onArtChanged: if (available) grab()
-                    onAvailableChanged: if (available) grab()
+                    onArtChanged: if (available) take()
+                    onAvailableChanged: if (available) take()
                     onImageLoaded: { ready = !!art && isImageLoaded(art); requestPaint(); }
                     anchors.centerIn: parent
                     width: disc.side - 2 * (disc.rim + disc.band + disc.gap); height: width
                     readonly property color tint: Theme.c.fg
                     onTintChanged: requestPaint()
-                    onWidthChanged: requestPaint()
+                    onWidthChanged: { requestPaint(); grab(); }
                     onPaint: {
                         const g = getContext("2d"), R = width / 2;
                         const dot = (r, c) => { g.fillStyle = String(c); g.beginPath(); g.arc(R, R, r, 0, 2 * Math.PI); g.fill(); };
                         g.clearRect(0, 0, width, height);
-                        if (ready && cover.status === Image.Ready && cover.implicitWidth > 0) {
-                            const s = Math.min(cover.implicitWidth, cover.implicitHeight);
+                        if (ready) {
                             g.save();
                             g.beginPath(); g.arc(R, R, R, 0, 2 * Math.PI); g.clip();
-                            g.drawImage(art, (cover.implicitWidth - s) / 2, (cover.implicitHeight - s) / 2, s, s, 0, 0, width, height);
+                            g.drawImage(art, 0, 0, width, height);
                             g.restore();
                         } else {
                             // no cover: a plain record with a mark, so the spin still shows
