@@ -1236,9 +1236,14 @@ FloatingWindow {
                         Item { width: 1; height: 8 }
                         Heading { raw: "DOCK" }
                         SettingRow {
-                            title: "Dock"; desc: "apps at the bottom of the screen. auto: on an empty screen, or touch the bottom edge. right-click an app there to pin, move or close it"
+                            title: "Dock"; desc: "apps on an edge of the screen. auto: on an empty screen, or touch that edge. right-click an app there to pin, move or close it"
                             tags: "dock"
                             Choice { key: "dock"; options: ["auto", "always", "off"] }
+                        }
+                        SettingRow {
+                            title: "Position"; desc: "screen edge the dock sits on; on left / right the icons stack top to bottom"
+                            tags: "dock side vertical left right top bottom edge"
+                            Choice { key: "dock_position"; options: ["bottom", "top", "left", "right"] }
                         }
                         DockApps {}
                         SettingRow {

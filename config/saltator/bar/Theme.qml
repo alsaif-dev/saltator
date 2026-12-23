@@ -341,8 +341,8 @@ Singleton {
     function removeDesk(id) { setDeskList(deskList.filter(w => w.id !== id)); }
     function resetDesk() { setDeskList(deskFromLayout(defaults.desktop_layout)); }
     property bool deskEdit: false
-    // dock on "always": room it keeps from windows. with the bar at the bottom the bar reserves it (a zone of the
-    // dock's own would push the bar up over the dock)
+    // dock on "always": room it keeps from windows. with the bar on the same edge the bar reserves it (a zone of the
+    // dock's own would push the bar over the dock)
     // dock pins: settings dock_apps (desktop entry ids), or the most launched apps until it's first edited
     readonly property var dockPins: {
         DesktopEntries.applications.values.length;   // again once entries load
@@ -352,6 +352,7 @@ Singleton {
     }
     function setDockPins(list) { set("dock_apps", list); }
     readonly property int dockIcon: Math.max(20, Math.min(72, settings.dock_icon ?? 36))
+    readonly property string dockPos: ["top", "left", "right"].includes(settings.dock_position) ? settings.dock_position : "bottom"
     readonly property int dockRoom: settings.dock === "always" ? dockIcon + 40 : 0
     // editor "test": clocks run through 00:00, 11:11 ... 99:99 so erased bits that only show at some hours turn up
     property bool clockTest: false

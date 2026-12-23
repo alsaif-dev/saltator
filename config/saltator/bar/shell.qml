@@ -306,7 +306,7 @@ ShellRoot {
                         : Theme.barThick
                     // windows already keep the compositor gap (18) from the zone edge; pull the zone in so
                     // the window-to-bar distance matches barGap instead of stacking both
-                    exclusiveZone: (Theme.floating ? Theme.barThick - (18 - Theme.barGap) : Theme.barThick) + (Theme.barPos === "bottom" ? Theme.dockRoom : 0)
+                    exclusiveZone: (Theme.floating ? Theme.barThick - (18 - Theme.barGap) : Theme.barThick) + (Theme.barPos === Theme.dockPos ? Theme.dockRoom : 0)
                     color: "transparent"
                     readonly property bool glitchZone: true   // glitch effect (GradText)
                     // islands / pills: the space between the boxes lets clicks through to the windows below
