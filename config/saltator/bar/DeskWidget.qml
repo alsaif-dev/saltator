@@ -1532,7 +1532,7 @@ Item {
                     GradText {
                         x: dmRow.call ? 8 : 0
                         anchors.verticalCenter: parent.verticalCenter
-                        raw: dmRow.call ? "CALL" : "msg"
+                        raw: dmRow.call ? "CALL" : dmRow.modelData.group ? "group" : "msg"
                         grad: false
                         font.family: Theme.font; font.pixelSize: 13; font.bold: dmRow.call
                         color: dmRow.call ? dmRow.ink : Theme.c.dim

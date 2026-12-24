@@ -22,7 +22,7 @@ Singleton {
         return s < 60 ? "now" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d";
     }
 
-    // Discord private messages and calls for the desktop widget, newest first: { name, call, ringing, count, at }.
+    // Discord private messages and calls for the desktop widget, newest first: { name, call, group, ringing, count, at }.
     // Names only, in memory only: the message text is never kept. Server messages are titled "name (#channel, ...)"
     property var dms: []
     readonly property int ringMax: 60000
@@ -37,6 +37,8 @@ Singleton {
         const plain = s => String(s || "").replace(/[\u2066-\u2069\u200e\u200f]/g, "").trim();
         const raw = String(n.summary || "").trim(), title = plain(raw), body = plain(n.body);
         const server = /\(#/.test(title) || /\(\u2068[^\u2069]*\u2069, \u2068[^\u2069]*\u2069\)$/.test(raw);
+        // a group chat has one part: "name (group)"
+        const group = !server && / \(\u2068[^\u2069]*\u2069\)$/.test(raw);
         if (!title || server) return;
         // the whole text has to match: "started a call that lasted ..." is over, and people type about calls
         const call = /^(incoming (video |voice )?call|.{1,40} started a (video |voice )?call)\W*$/i.test(body);
@@ -44,7 +46,7 @@ Singleton {
         const at = Date.now();
         // a call rings until Discord closes its notification (or ringMax)
         if (call) n.closed.connect(() => notifs.endRing(d => d.at === at));
-        dms = [{ name: title, call: call, ringing: call, count: (same?.count ?? 0) + 1, at: at }].concat(dms.filter(d => d !== same)).slice(0, 8);
+        dms = [{ name: title, call: call, group: group, ringing: call, count: (same?.count ?? 0) + 1, at: at }].concat(dms.filter(d => d !== same)).slice(0, 8);
     }
     function endRing(match) {
         if (dms.some(d => d.ringing && match(d)))
