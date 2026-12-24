@@ -32,8 +32,12 @@ Singleton {
     }
     function noteDm(n) {
         if (!/discord|vesktop/i.test((n.appName || "") + " " + (n.desktopEntry || ""))) return;
-        const title = String(n.summary || "").trim(), body = String(n.body || "").trim();
-        if (!title || /\(#/.test(title)) return;
+        // Discord wraps each part of a title in invisible isolates (U+2068/9). A server message is titled
+        // "name (#channel, category)": two parts in the brackets, or one that starts with #
+        const plain = s => String(s || "").replace(/[\u2066-\u2069\u200e\u200f]/g, "").trim();
+        const raw = String(n.summary || "").trim(), title = plain(raw), body = plain(n.body);
+        const server = /\(#/.test(title) || /\(\u2068[^\u2069]*\u2069, \u2068[^\u2069]*\u2069\)$/.test(raw);
+        if (!title || server) return;
         // the whole text has to match: "started a call that lasted ..." is over, and people type about calls
         const call = /^(incoming (video |voice )?call|.{1,40} started a (video |voice )?call)\W*$/i.test(body);
         const same = dms.find(d => d.name === title && d.call === call);
