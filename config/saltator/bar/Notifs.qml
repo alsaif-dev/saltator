@@ -22,6 +22,36 @@ Singleton {
         return s < 60 ? "now" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d";
     }
 
+    // Discord private messages and calls for the desktop widget, newest first: { name, call, ringing, count, at }.
+    // Names only, in memory only: the message text is never kept. Server messages are titled "name (#channel, ...)"
+    property var dms: []
+    readonly property int ringMax: 60000
+    function agoMs(t) {
+        const s = Math.max(0, (now.getTime() - t) / 1000);
+        return s < 60 ? "now" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d";
+    }
+    function noteDm(n) {
+        if (!/discord|vesktop/i.test((n.appName || "") + " " + (n.desktopEntry || ""))) return;
+        const title = String(n.summary || "").trim(), body = String(n.body || "").trim();
+        if (!title || /\(#/.test(title)) return;
+        // the whole text has to match: "started a call that lasted ..." is over, and people type about calls
+        const call = /^(incoming (video |voice )?call|.{1,40} started a (video |voice )?call)\W*$/i.test(body);
+        const same = dms.find(d => d.name === title && d.call === call);
+        const at = Date.now();
+        // a call rings until Discord closes its notification (or ringMax)
+        if (call) n.closed.connect(() => notifs.endRing(d => d.at === at));
+        dms = [{ name: title, call: call, ringing: call, count: (same?.count ?? 0) + 1, at: at }].concat(dms.filter(d => d !== same)).slice(0, 8);
+    }
+    function endRing(match) {
+        if (dms.some(d => d.ringing && match(d)))
+            dms = dms.map(d => d.ringing && match(d) ? Object.assign({}, d, { ringing: false }) : d);
+    }
+    Timer {
+        interval: 1000; repeat: true
+        running: notifs.dms.some(d => d.ringing)
+        onTriggered: notifs.endRing(d => Date.now() - d.at > notifs.ringMax)
+    }
+
     // popup timed out / clicked away: transient ones leave, the rest stay in history
     function hide(n) {
         popups = popups.filter(p => p && p !== n);
@@ -74,6 +104,7 @@ Singleton {
             t[n.id] = Date.now();
             notifs.times = t;
             notifs.unread++;
+            notifs.noteDm(n);
             n.closed.connect(() => { notifs.popups = notifs.popups.filter(p => p && p !== n); });
             if (!notifs.dnd || n.urgency === NotificationUrgency.Critical)
                 notifs.popups = [n].concat(notifs.popups.filter(p => p && p.id !== n.id)).slice(0, 5);

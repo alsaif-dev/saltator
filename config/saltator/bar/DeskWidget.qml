@@ -43,7 +43,7 @@ Item {
                 return m ? Qt.matrix4x4(m[0], m[1], 0, m[2], m[3], m[4], 0, m[5], 0, 0, 1, 0, m[6], m[7], 0, 1) : Qt.matrix4x4();
             }
         }
-        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity, guestbook: cGuestbook, weather: cWeather,
+        sourceComponent: ({ clock: cClock, calendar: cCalendar, stats: cStats, batteries: cBatteries, discord: cDiscord, media: cMedia, lyrics: cLyrics, cava: cCava, text: cText, activity: cActivity, guestbook: cGuestbook, weather: cWeather,
             blobclock: cBlobClock, disc: cDisc,
             photo: cPhoto, note: cNote, countdown: cCountdown, quote: cQuote, pass: cPass, avatar: cAvatar, hint: cHint, date: cDate })[dw.key] ?? null
     }
@@ -1468,6 +1468,96 @@ Item {
                         }
                     }
                     GradText { raw: " more"; font.family: Theme.font; font.pixelSize: 13; color: Theme.c.mid }
+                }
+            }
+        }
+    }
+
+    // ---- discord: who sent a private message or is calling (Notifs.dms). click: focus Discord and clear
+    Component {
+        id: cDiscord
+        Card {
+            framed: dw.frame
+            bg: dw.bg
+            boxH: dw.h
+            editing: dw.editing
+            clickable: true
+            title: "DISCORD DMS" + (Notifs.dms.length ? "  ·  " + Notifs.dms.reduce((a, d) => a + d.count, 0) : "")
+            onClicked: {
+                Quickshell.execDetached(["sh", "-c", "id=$(umbriel windows --json | jq -r '[.[] | select((.app_id // \"\") | test(\"discord|vesktop\"; \"i\"))][0].id // empty'); [ -n \"$id\" ] && umbriel msg window-focus \"$id\""]);
+                Notifs.dms = [];
+            }
+            GradText {
+                visible: !Notifs.dms.length
+                raw: "no new messages"
+                font.family: Theme.font; font.pixelSize: 13
+                color: Theme.c.dim
+            }
+            // clear, in the title's row
+            Item {
+                width: parent.width
+                height: 1
+                visible: Notifs.dms.length > 0
+                Block {
+                    x: parent.width - width
+                    y: -25
+                    width: implicitWidth
+                    height: implicitHeight
+                    border.width: 1
+                    text: "clear"
+                    pad: 5
+                    onClicked: Notifs.dms = []
+                }
+            }
+            Repeater {
+                // calls first
+                model: Notifs.dms.filter(d => d.call).concat(Notifs.dms.filter(d => !d.call))
+                Rectangle {
+                    id: dmRow
+                    required property var modelData
+                    readonly property bool call: modelData.call
+                    readonly property bool ringing: modelData.ringing
+                    readonly property color ink: ringing ? "#ffffff" : Theme.c.bg
+                    property real glow: 0
+                    width: parent.width
+                    height: call ? 24 : 18
+                    // ringing: a red siren, up and down. a call that stopped: a filled bar. a message: a plain line
+                    color: ringing ? Qt.rgba(0.22 + 0.73 * glow, 0.04 + 0.1 * glow, 0.06 + 0.1 * glow, 1) : call ? Theme.c.fg : "transparent"
+                    SequentialAnimation on glow {
+                        running: dmRow.ringing
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 0; to: 1; duration: 450; easing.type: Easing.InOutSine }
+                        NumberAnimation { from: 1; to: 0; duration: 450; easing.type: Easing.InOutSine }
+                    }
+                    GradText {
+                        x: dmRow.call ? 8 : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        raw: dmRow.call ? "CALL" : "msg"
+                        grad: false
+                        font.family: Theme.font; font.pixelSize: 13; font.bold: dmRow.call
+                        color: dmRow.call ? dmRow.ink : Theme.c.dim
+                    }
+                    GradText {
+                        x: 46
+                        width: dmInfo.x - x - 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        raw: dmRow.modelData.name
+                        grad: false
+                        font.family: Theme.font; font.pixelSize: 13; font.bold: dmRow.call
+                        color: dmRow.call ? dmRow.ink : Theme.c.bright
+                    }
+                    GradText {
+                        id: dmInfo
+                        anchors.right: parent.right
+                        anchors.rightMargin: dmRow.call ? 8 : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        raw: (dmRow.modelData.count > 1 ? "x" + dmRow.modelData.count + "  " : "") + Notifs.agoMs(dmRow.modelData.at)
+                        grad: false
+                        font.family: Theme.font; font.pixelSize: 13
+                        color: dmRow.call ? dmRow.ink : Theme.c.mid
+                    }
                 }
             }
         }

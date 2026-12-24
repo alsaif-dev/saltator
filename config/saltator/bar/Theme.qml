@@ -134,6 +134,7 @@ Singleton {
         { key: "cava", cat: "media", w: 300, h: 162, name: "Bare visualizer", variant: "bare", desc: "just the bars, no card behind them", preset: { frame: false } },
         { key: "disc", cat: "media", w: 220, name: "Disc", desc: "spinning cover; click pauses, scroll skips", preset: { frame: false } },
         { key: "stats", cat: "system", w: 300, name: "System", desc: "cpu ram temp disk meters" },
+        { key: "discord", cat: "system", w: 300, name: "Discord DMs", desc: "who messaged or called you, names only" },
         { key: "batteries", cat: "system", w: 300, name: "Batteries", desc: "every device with a battery" },
         { key: "weather", cat: "time", w: 300, name: "Weather", desc: "now + 3 days from wttr.in, set a city in the edit bar" },
         { key: "blobclock", cat: "time", w: 160, name: "Blob clock", variant: "blob", desc: "analog, click for timers", preset: { frame: false } },
