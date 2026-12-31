@@ -153,6 +153,8 @@ Item {
             GradText {
                 visible: !!card.title
                 x: card.pad; y: card.framed ? 12 : 0
+                width: card.width - 2 * card.pad
+                elide: Text.ElideRight
                 raw: card.title
                 font.family: Theme.font
                 font.pixelSize: 13
